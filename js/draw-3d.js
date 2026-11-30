@@ -143,7 +143,11 @@ function g3Wx(){/* 天気（HD-2D のとき）：2Dと同じ色（hd2d.js の hd
 function g3Off(e){if(e.ox||e.oy){const P0=R3D.project(e.x,e.y,e.z),Rv=R3D.camRight(),P1=R3D.project(e.x+Rv.x,e.y,e.z+Rv.z),P2=R3D.project(e.x,e.y+1,e.z),dx=P1.x-P0.x,dy=P2.y-P0.y,sx=e.ox*IQSX*P0.s,sy=e.oy*IQSY*P0.s;
     if(Math.abs(dx)>1e-3){const k=sx/dx;e.x+=Rv.x*k;e.z+=Rv.z*k}if(Math.abs(dy)>1e-3)e.y+=sy/dy}
   if(e.bed){const D=R3D.ray(e.x,e.y,e.z),a=R3D.project(e.x,e.y,e.z);e.x-=D.x*1.5;e.y-=D.y*1.5;e.z-=D.z*1.5;e.k=a.s/R3D.project(e.x,e.y,e.z).s}/* ベッド：ベッドの絵（立てた板）より手前へ、画面の同じ点のまま（見る向きにそって）出し、遠近で大きくならないよう、同じ大きさに見えるまでちぢめる */}
-function g3End(now){if(!G3.on)return;g3Normal();{const v=dcNow(),n=G3X.night;R3D.light({hd:HD2D,glow:HDGLOW,big:g3Big(now),wx:g3Wx(),sun:v.sun,amb:v.amb,sky:v.sky,el:v.el,dk:n?n.dk:0,dkc:n?n.dkc:[0,0,0],lm:n?G3LM.c:null,lw:n?G3LM.wc:null,lmr:n?n.lmr:null});G3X.night=null}/* 時間の色と夜（js/3d/r3d.js の light） */G3X.spl&&G3X.spl.forEach(g3Off);R3D.spirits(G3X.spl||[]);G3X.spl=[];R3D.sprites(G3X.q,G3X.used);if(navigator.webdriver&&!window.G3DRAW)return;/* 自動のテスト（GPUなしで1まい約1.2秒）では、3Dの絵は描かない。写真をとるときは window.G3DRAW=true */R3D.render(now)}
+/* オーロラの夜（3Dだけ。持ち主がえらんだ「めずらしい夜」）：冬の、雨・雪でない夜のうち、G3AURDAY のわりあいの日。夜は夕方20時から朝6時までで、その夜の日できめる（月と同じ） */
+function g3Aur(){if(!S||S.rain)return 0;const h=hour(),d=h>=20?dayNo():h<6?dayNo()-1:0;if(d<1||seasonOf(d)!==3)return 0;return ((Math.imul(d,2654435761)>>>0)%1000)/1000<G3AURDAY?1:0}
+const G3AURDAY=.25;
+function g3Rain(){return S&&S.rain&&!snowNow()?(typeof stormNow==='function'&&stormNow()?'storm':'rain'):null}/* 雨の輪（雪の日はなし） */
+function g3End(now){if(!G3.on)return;g3Normal();{const v=dcNow(),n=G3X.night;R3D.light({aur:n?g3Aur():0,rain:g3Rain(),hd:HD2D,glow:HDGLOW,big:g3Big(now),wx:g3Wx(),sun:v.sun,amb:v.amb,sky:v.sky,el:v.el,dk:n?n.dk:0,dkc:n?n.dkc:[0,0,0],lm:n?G3LM.c:null,lw:n?G3LM.wc:null,lmr:n?n.lmr:null});G3X.night=null}/* 時間の色と夜（js/3d/r3d.js の light） */G3X.spl&&G3X.spl.forEach(g3Off);R3D.spirits(G3X.spl||[]);G3X.spl=[];R3D.sprites(G3X.q,G3X.used);if(navigator.webdriver&&!window.G3DRAW)return;/* 自動のテスト（GPUなしで1まい約1.2秒）では、3Dの絵は描かない。写真をとるときは window.G3DRAW=true */R3D.render(now)}
 /* ---- 地形のもと（マップがかわったら、かわった所だけ3Dで作りなおす） ---- */
 function g3World(){const first=G3X.S!==S;if(!first&&++G3X.sync%15)return;
   const n=W*H,hi=new Int8Array(n),kind=new Uint8Array(n),flat=new Uint8Array(n),fcol=new Uint8Array(n*3),fsig=new Int32Array(n),K=R3D.K,RM=typeof riftM==='function'?riftM():null;

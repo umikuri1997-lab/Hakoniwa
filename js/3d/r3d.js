@@ -5,8 +5,8 @@
    - 天気（HD-2D のとき）：日なた・かげ・空に2Dと同じ色をかけ、空をはい色に、霧を近く（look.js の WX3）。2Dの時間の光（soft-light）・空気の遠近・雨のもやは、3Dでは日なたの色と霧がするので、かけない。
    - 時間の色と夜（light）：日なた・かげ・空の色と日の高さ（daycolor.js の DAYC）・夜の暗さとあかりの地図（draw-3d.js の g3Night）。 */
 import * as THREE from 'three';
-import {HSTEP,PITCH,YAW,FOV,ISOPT,MAXPR,SKY,GROUND,FOG,HEMI,SUN,SUNCOL,HEMISKY,SUNDIR,DOF,SSAO,BLOOM,RAYS,GRADE,WX3} from './look.js';
-import {U,NOISE} from './mats.js';
+import {HSTEP,PITCH,YAW,FOV,ISOPT,MAXPR,SKY,GROUND,FOG,HEMI,SUN,SUNCOL,HEMISKY,SUNDIR,DOF,SSAO,BLOOM,RAYS,GRADE,WX3,RAIN,AUR} from './look.js';
+import {U,NOISE,SKYFX,AURFX} from './mats.js';
 import {Terrain,K} from './terrain.js';
 import {Spirits} from './spirits.js';
 import {Fx} from './fx.js';
@@ -48,12 +48,13 @@ function makePost(){
 }
 function buildSky(){
   const SKYH=[-.62,-.3],g=new THREE.SphereGeometry(150,32,16);
-  const m=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:{uTime:U.time,uSkyL:U.skyL,uSkyT:U.skyT},
+  const m=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:{uTime:U.time,uSkyL:U.skyL,uSkyT:U.skyT,uSunW:U.sunW,uSunC:U.sunC,uAur:U.aur},
     vertexShader:'varying vec3 vD;void main(){vD=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader:`uniform float uTime;uniform vec3 uSkyL,uSkyT;varying vec3 vD;${NOISE}
-      void main(){vec3 c=mix(uSkyL,uSkyT,smoothstep(${SKYH[0]},${SKYH[1]},vD.y));
-        vec2 q=vD.xz/(vD.y+.9)*2.2+vec2(uTime*.01,0.);float cl=smoothstep(.55,.8,fbm(q))*smoothstep(${SKYH[0]},${SKYH[0]}+.12,vD.y);
-        c=mix(c,min(vec3(1.),uSkyL*1.1+.06),cl*.85);gl_FragColor=vec4(lin(c),1.);}`});
+    fragmentShader:`uniform float uTime,uAur;uniform vec3 uSkyL,uSkyT,uSunW,uSunC;varying vec3 vD;${NOISE}${SKYFX}${AURFX}
+      void main(){vec3 c=lin(mix(uSkyL,uSkyT,smoothstep(${SKYH[0]},${SKYH[1]},vD.y)));vec2 q=vD.xz/(vD.y+.9);float hf=smoothstep(${SKYH[0]},${SKYH[0]}+.12,vD.y);
+        c=mix(c,skCloud(c,q*44.,vD),hf);   /* 雲（glsl-studies volumes 01 の光） */
+        if(uAur>0.)c+=ntAur(q*${AUR.h}.*${AUR.scale},uTime)*${AUR.k}*uAur*hf;   /* オーロラ（volumes 13） */
+        gl_FragColor=vec4(c,1.);}`});
   const sky=new THREE.Mesh(g,m);sky.renderOrder=-1;sky.frustumCulled=false;scene.add(sky);return sky;
 }
 let sky;
@@ -112,7 +113,7 @@ function render(now){U.time.value=now/1000;
   if(hdOn){blur.m.uniforms.t.value=rtMain.texture;blur.m.uniforms.d.value.set(1/rtA.width,0);draw(rtA,blur.s,postCam);
   blur.m.uniforms.t.value=rtA.texture;blur.m.uniforms.d.value.set(0,1/rtA.height);draw(rtB,blur.s,postCam)}/* HD-2D が切りなら、ぼかし（奥行き・にじみのもと）は作らない */
   draw(null,fin.s,postCam)}
-/* 時間の色と夜と天気。o：{hd・glow（設定の HD-2D・にじみ）, big（見せ場 0〜1）, wx（天気 {k:'rain'|'storm'|'snow', mul:[赤,緑,青] かける色 0〜255}）, sun,amb（[赤,緑,青] 0〜255）, sky（[地平線3つ, 上3つ]）, el（日の高さ 度）, dk（夜の暗さのこさ）, dkc（暗さの色 0〜255）, lm・lw（あかりの地図のキャンバス：のこる暗さ・あたたかい光）, lmr（地図の場所 [x0,z0,はば,おく] マス）} */
+/* 時間の色と夜と天気。o：{aur（オーロラの夜なら1）, rain（'rain'|'storm'|null。雨の輪。HD-2D が切りでも）, hd・glow（設定の HD-2D・にじみ）, big（見せ場 0〜1）, wx（天気 {k:'rain'|'storm'|'snow', mul:[赤,緑,青] かける色 0〜255}）, sun,amb（[赤,緑,青] 0〜255）, sky（[地平線3つ, 上3つ]）, el（日の高さ 度）, dk（夜の暗さのこさ）, dkc（暗さの色 0〜255）, lm・lw（あかりの地図のキャンバス：のこる暗さ・あたたかい光）, lmr（地図の場所 [x0,z0,はば,おく] マス）} */
 let lmTex=null,lwTex=null,elNow=null;
 const canTex=c=>{const t=new THREE.CanvasTexture(c);t.magFilter=t.minFilter=THREE.LinearFilter;t.generateMipmaps=false;t.colorSpace=THREE.NoColorSpace;return t};
 function light(o){const v=(u,a,i=0)=>u.value.set(a[i]/255,a[i+1]/255,a[i+2]/255);
@@ -122,6 +123,7 @@ function light(o){const v=(u,a,i=0)=>u.value.set(a[i]/255,a[i+1]/255,a[i+2]/255)
   hdOn=o.hd!==false;const dk=o.dk||0;fin.m.uniforms.uHd.value=hdOn?1:0;fin.m.uniforms.uBloom.value=hdOn&&o.glow!==false?1+.35*(o.big||0):0;fin.m.uniforms.uVig.value=hdOn?GRADE.vig*(1-Math.min(1,dk/.5)*.7):0;/* 四すみ：夜は暗さに合わせてうすく（2Dと同じ） */
   scene.background.setRGB(sk[0]/255,sk[1]/255,sk[2]/255,THREE.SRGBColorSpace);scene.fog.color.copy(scene.background);
   if(elNow===null||Math.abs(o.el-elNow)>.25){elNow=o.el;const e=THREE.MathUtils.degToRad(Math.max(3,o.el)),c=Math.cos(e);SUNV.set(SUNAZ[0]*c,Math.sin(e),SUNAZ[1]*c);U.sunW.value.copy(SUNV);sun.position.copy(sun.target.position).addScaledVector(SUNV,60);renderer.shadowMap.needsUpdate=true}/* 高さがかわったら、かげを作りなおす */
+  U.rain.value=o.rain==='rain'?1:o.rain==='storm'?RAIN.storm:0;U.aur.value=(o.aur||0)*Math.min(1,dk/.5);/* 雨の輪（雪の日はなし）・オーロラ（夜の暗さで出てくる） */
   U.dk.value=o.dk||0;fin.m.uniforms.uRay.value=hdOn&&!W?1-Math.min(1,dk*1.5):0;/* 光の筋：夜・天気の日はなし */
   if(o.dk>0&&o.lm){if(!lmTex||lmTex.image!==o.lm){if(lmTex)lmTex.dispose();lmTex=canTex(o.lm)}if(!lwTex||lwTex.image!==o.lw){if(lwTex)lwTex.dispose();lwTex=canTex(o.lw)}
     lmTex.needsUpdate=lwTex.needsUpdate=true;U.lm.value=lmTex;U.lw.value=lwTex;U.lmr.value.set(...o.lmr);v(U.dkC,o.dkc)}else U.dk.value=0}
