@@ -23,9 +23,14 @@ export const BLOB={k:.42};
 export const PATHDIP=.12;
 export const GBUMP={amp:.09,scale:.55,f:1.3,k:.12,t:.001};
 export const CRACK={scale:1.5,w:.07,k:.3};
-export const WATER={shallow:'#8ed3c4',deep:'#236f86',caus:.16,cloud:.35,alpha:[.5,.94]};
+export const WATER={shallow:'#8ed3c4',deep:'#236f86',caus:.16,alpha:[.5,.94]};
 export const RIPPLE={cell:1.7,period:5.5,r:.62,k:.22};
 export const GLINT={n:16,k:1.3};
+// glsl-studies（tools/glsl-studies・MIT）からかりた水と空。雨の日の水面の輪（liquids 14）・水べの波うち際（liquids 08）・雲の光（volumes 01）・オーロラ（volumes 13）
+export const RAIN={cell:2.2,k:.55,rate:.39,storm:1.7};   // 雨の輪：1マスにいくつのます目か・水面のかたむきのこさ・1つのます目で1秒に落ちるしずく・あらしの日のこさ
+export const SWASH={reach:.12,w:.14,speed:.55,cell:7,film:.3};   // 波うち際：波が引く広さ（水のしるしの数）・あわのはばの単位・1秒にすすむ波の角度・あわのます目（1マスに）・引いたあとの水のうすさ
+export const CLOUD={h:14,g:.64,k:.85,lit:.55};   // 雲：高さ（マス。水にうつる雲と地面の雲のかげは同じ雲）・光の前へ散るつよさ（ヘニエイ・グリーンスタインの g）・水にうつるこさ・日のあたる明るさ
+export const AUR={h:30,scale:.045,k:1.6,glow:.16,green:[.09,1,.42],red:[.9,.12,.3]};   // オーロラ：高さ（マス）・まくの細かさ・水と空のこさ・地面と物がうける光のこさ・下の緑と上のふちの赤（リニア）
 export const BUMP={mat:.012,leaf:.008,ground:.05,soil:.03,light:.35,e:.004};
 // しあげ
 export const DOF={near:.5,far:.8,amt:.4};

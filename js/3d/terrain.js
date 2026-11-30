@@ -1,8 +1,8 @@
 /* 3Dの地形（試作 proto3d/main.js の地面をうつした物）：段差の高さ・草地とあれ地・道・家の床・水を、ゲームのマップから作る。
    マップは区画（CH×CH マス）に分けて作り、かわった区画だけ作りなおす。 */
 import * as THREE from 'three';
-import {HSTEP,BORDER,PATHDIP,GBUMP,CRACK,WATER,RIPPLE,GLINT,BUMP,GTEX,STAGECOL} from './look.js';
-import {C3,U,GRAD,NOISE,BUMP_FS,PXSHADE_FS,AIR_FS,NIGHT_U,nightU,projVS,PROJ_VS} from './mats.js';
+import {HSTEP,BORDER,PATHDIP,GBUMP,CRACK,WATER,RIPPLE,GLINT,BUMP,GTEX,STAGECOL,RAIN,SWASH,CLOUD,AUR} from './look.js';
+import {C3,U,GRAD,NOISE,BUMP_FS,PXSHADE_FS,AIR_FS,NIGHT_U,nightU,projVS,PROJ_VS,SKYFX} from './mats.js';
 
 export const K={BARE:0,GRASS:1,PATH:2,FLOOR:3,WATER:4,FORD:5};   // マスのしゅるい（ゲームからわたす）
 const MASKR=8,SUB=4,CH=16;
@@ -119,29 +119,54 @@ export class Terrain{
     m.customProgramCacheKey=()=>'ground'+stage+'|'+MN;return m;
   }
   buildWater(stage){
-    const M=this.M,MN=this.MN,cloud=stage===4;   /* 風のステージの水（雲の海）は、白い雲の色 */
+    const M=this.M,MN=this.MN,cloud=stage===4;   /* 風のステージの水（雲の海）は、白い雲の色。雨の輪・波うち際はなし */
     const sh=cloud?'#f4f8fb':WATER.shallow,dp=cloud?'#c9dbe8':WATER.deep;
     const wg=new THREE.PlaneGeometry(M.W+2*BORDER,M.H+2*BORDER,(M.W+2*BORDER),(M.H+2*BORDER));wg.rotateX(-Math.PI/2);wg.translate(M.W/2,-.16,M.H/2);
-    const wm=new THREE.ShaderMaterial({transparent:true,fog:true,uniforms:nightU({uMask:{value:this.mask},uTime:U.time,uSunW:U.sunW,uSkyL:U.skyL,uSkyT:U.skyT,...THREE.UniformsLib.fog}),
+    /* glsl-studies（tools/glsl-studies・MIT）からかりた所：
+       雨の輪（liquids 14「Rain rings on a pond」）：ます目ごとに、しずくが落ちた所から波のつぶがひろがり、水面のかたむきをかえる。小さくて見えないときは消す。
+       波うち際（liquids 08「Shoreline swash and retreat」）：岸からの近さ（水のしるし w）で、波がよせては引き、ふちのあわ・あわの帯・引いたあとにのこるあわ。
+       水にうつる雲（volumes 01）・オーロラ（volumes 13）は mats.js の SKYFX・AURFX */
+    const wm=new THREE.ShaderMaterial({transparent:true,fog:true,uniforms:nightU({uMask:{value:this.mask},uTime:U.time,uSunW:U.sunW,uSkyL:U.skyL,uSkyT:U.skyT,uRain:U.rain,...THREE.UniformsLib.fog}),
       vertexShader:`uniform float uTime;varying vec3 vW;\n#include <fog_pars_vertex>\nvoid main(){vec3 transformed=position;vW=(modelMatrix*vec4(position,1.)).xyz;${PROJ_VS}\n#include <fog_vertex>\n}`,
-      fragmentShader:`uniform sampler2D uMask;uniform float uTime;uniform vec3 uSunW,uSkyL,uSkyT;varying vec3 vW;\n#include <fog_pars_fragment>\n${NOISE}${NIGHT_U}
+      fragmentShader:`uniform sampler2D uMask;uniform float uTime,uRain;uniform vec3 uSunW,uSkyL,uSkyT;varying vec3 vW;\n#include <fog_pars_fragment>\n${NOISE}${NIGHT_U}${SKYFX}
         float wv(vec2 p){return fbm(p*1.6+vec2(uTime*.15,uTime*.1))+.5*fbm(p*3.1-vec2(uTime*.12,0.));}
+        vec2 rainSl(vec2 p){vec2 q=p*${RAIN.cell},sl=vec2(0.);float fp=max(length(dFdx(q)),length(dFdy(q)));
+          for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){vec2 id=floor(q)+vec2(i,j);float tk=${RAIN.rate}*uRain*uTime+hs(id+9.7);vec2 ev=id+floor(tk)*13.37;float t=fract(tk);
+            vec2 dl=q-id-.13-.74*vec2(hs(ev+1.1),hs(ev+7.8));float r=length(dl),wr=r-1.26*t,pk=exp(-pow((wr+.086)/(.08+.07*t),2.)),ph=(59.+12.*hs(ev))*wr+24.*wr*wr,lf=smoothstep(0.,.09,t)*(1.-smoothstep(.51,.97,t));
+            sl+=dl/max(r,.001)*(.15*lf*pk*cos(ph)+.33*exp(-pow((r-.062*t/.13)/.035,2.))*exp(-21.*t));}
+          return sl*exp(-pow(fp*36.,2.));}
+        float bw(vec2 p){vec2 c=floor(p),f=fract(p);float d1=5.,d2=5.;for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){vec2 id=vec2(float(i),float(j)),q=id+.13+.74*vec2(hs(c+id),hs(c+id+19.))-f;float d=dot(q,q);if(d<d1){d2=d1;d1=d;}else d2=min(d2,d);}return sqrt(d2)-sqrt(d1);}
         void main(){vec2 p=vW.xz;float w=texture2D(uMask,(p+${BORDER}.)/${MN}.+(vec2(fbm(p*1.3),fbm(p*1.3+9.))-.5)*.012).g;if(w<.42)discard;
           float e=.04,h0=wv(p);vec3 N=normalize(vec3((h0-wv(p+vec2(e,0.)))*.7,1.,(h0-wv(p+vec2(0.,e)))*.7));
-          vec3 V=normalize(cameraPosition-vW),Rf=reflect(-V,N);float fr=.03+.97*pow(1.-max(dot(N,V),0.),5.);
+          ${cloud?'':`if(uRain>0.){vec2 rs=rainSl(p)*${RAIN.k}*min(uRain,1.);N=normalize(N+vec3(-rs.x,0.,-rs.y));}`}
+          vec3 V=normalize(cameraPosition-vW),Rf=reflect(-V,N);float fr=.03+.97*pow(1.-max(dot(N,V),0.),5.),ry=max(Rf.y,.08);
           float dp=smoothstep(.46,.98,w+(fbm(p*.9)-.5)*.12);
-          vec3 sky=mix(lin(uSkyL),lin(uSkyT),smoothstep(0.,.6,Rf.y));
-          sky=mix(sky,vec3(1.),${WATER.cloud}*smoothstep(.5,.75,fbm(Rf.xz/(Rf.y+.5)*1.4+p*.15+vec2(uTime*.012,0.))));
+          vec3 sky=skCloud(mix(lin(uSkyL),lin(uSkyT),smoothstep(0.,.6,Rf.y)),p+Rf.xz/ry*${CLOUD.h}.,Rf);   /* うつる雲は、地面に雲のかげをおとす雲と同じ（高さ CLOUD.h） */
           vec3 body=mix(lin(${C3(sh)}),lin(${C3(dp)}),dp)*lin(mix(uAmbC,uSunC,.6));
           vec2 cw=p+(vec2(fbm(p*1.1+uTime*.06),fbm(p*1.1+7.-uTime*.05))-.5)*1.1;
           float c1=smoothstep(.3,0.,vor(cw*1.9+vec2(uTime*.04,uTime*.025))),c2=smoothstep(.3,0.,vor(cw*3.1-vec2(uTime*.03,0.)+3.));float ca=c1*c1*c2*2.2+.25*c1*c1;
           body+=vec3(.9,1.,.85)*${WATER.caus}*ca*(1.-dp*.75);
-          vec3 c=mix(body,sky,clamp(fr*1.8+.06,0.,1.))+vec3(1.,.95,.82)*uSunC*1.6*pow(max(dot(Rf,uSunW),0.),220.)*(1.-uDk);
+          float rfk=clamp(fr*1.8+.06,0.,1.);
+          vec3 c=mix(body,sky,rfk)+vec3(1.,.95,.82)*uSunC*1.6*pow(max(dot(Rf,uSunW),0.),220.)*(1.-uDk);
           {vec2 q=p/${RIPPLE.cell},ci=floor(q);float ph=fract(uTime/${RIPPLE.period}+hs(ci)),rr=ph*${RIPPLE.r},dd=length(fract(q)-.5-(vec2(hs(ci+3.1),hs(ci+7.7))-.5)*.4)*${RIPPLE.cell};
            c+=vec3(${RIPPLE.k})*smoothstep(.035,0.,abs(dd-rr))*(1.-ph)*smoothstep(0.,.08,ph)*step(.35,hs(ci+1.3));
            vec2 gi=floor(p*${GLINT.n}.);float tw=pow(.5+.5*sin(uTime*2.6+hs(gi)*6.283),12.);c+=vec3(1.,.97,.86)*${GLINT.k}*tw*step(.972,hs(gi+5.))*smoothstep(.3,0.,length(fract(p*${GLINT.n}.)-.5));}
-          float foam=smoothstep(.5,.44,w+.03*sin(uTime*1.6+fbm(p*3.)*9.))*(.55+.45*fbm(p*7.+uTime*.2));c=mix(c,lin(vec3(.92,.98,1.)*uSunC),foam*.7);c=tnDark(c,p);
-          gl_FragColor=vec4(c,max(mix(${WATER.alpha[0]},${WATER.alpha[1]},dp),max(fr,foam)));\n#include <fog_fragment>\n}`});
+          float a=max(mix(${WATER.alpha[0]},${WATER.alpha[1]},dp),fr);
+          ${cloud?`float foam=smoothstep(.5,.44,w+.03*sin(uTime*1.6+fbm(p*3.)*9.))*(.55+.45*fbm(p*7.+uTime*.2));c=mix(c,lin(vec3(.92,.98,1.)*uSunC),foam*.7);a=max(a,foam);`:
+          `if(w<${(.42+SWASH.reach+.2).toFixed(3)}){
+            float ph=${SWASH.speed}*uTime+.13*sin(2.6*(p.x+p.y))+2.*fbm(p*.35),ex=-.34*cos(ph)-.085*cos(2.*ph+.35);   /* 波のよせ（ex が大きいほど岸へ） */
+            float d=(w-.42-${SWASH.reach}*(.5-ex/.84))/${SWASH.w}+.058*(fbm(p*vec2(3.,1.))-.5);   /* 波のふちからの近さ（+ が水のがわ） */
+            vec2 fl=p*${SWASH.cell}.;fl+=.076*${SWASH.cell}.*vec2(fbm(p*3.+.27*uTime),fbm(p*2.-.22*uTime));
+            float cl=fbm(fl*.6+vec2(.07*uTime,0.)),cells=bw(fl*1.4+1.8*fbm(fl*.5)),fine=bw(fl*4.+.7*uTime);
+            float lip=exp(-abs(d-.024)/.055),area=exp(-4.*abs(d-.15))*smoothstep(.34,.67,cl),th=.039+.24*area+.39*lip;
+            float fo=(1.-smoothstep(th,th+.12,cells))*(.9*lip+.82*area)+.41*area*(1.-smoothstep(.07,.19,fine))+.4*lip*smoothstep(.33,.66,fbm(p*12.-.4*uTime));
+            float ret=smoothstep(-.13,.36,sin(ph)),res=exp(-abs(d+.05)/.064)*ret*smoothstep(.52,.7,cl)*(1.-smoothstep(.045,.16,cells));   /* 引いたあとに、のこるあわ */
+            fo=clamp(fo*(1.-.13*ret*(1.-area))+.55*res,0.,1.);
+            c=mix(c,lin(mix(vec3(.69,.80,.76),vec3(.98,.97,.89),.33+.6*fbm(p*20.))*uSunC),fo);
+            a=max(a*mix(${SWASH.film},1.,smoothstep(-.03,.03,d)),fo);}`}
+          c=tnDark(c,p);
+          if(uAur>0.)c+=ntAur((p+Rf.xz/ry*${AUR.h}.)*${AUR.scale},uTime)*${AUR.k}*uAur*rfk;   /* オーロラが水にうつる（夜の暗さのあと：光る物） */
+          gl_FragColor=vec4(c,a);\n#include <fog_fragment>\n}`});
     this.water=new THREE.Mesh(wg,wm);this.water.renderOrder=1;this.scene.add(this.water);
   }
   /* 画面の光線（せかいの点 o・向き d）と地形があたる所：段の高さの表を、マスごとにたどる。かえすのは {x,z,y,lv}（マス） */
