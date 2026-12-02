@@ -92,18 +92,22 @@ function g3Cap(it,now){const A=it.A;
 /* 家の壁・ドア・塀・柵・生垣（つながる物）：カメラを向いた板でなく、ほんとうの壁の形（マスのまん中を通る、あつさ G3WT の「うで」。iso_conn.py の WT・WH・LH と同じ）の、上・南・東の面に、
    クォータービューの絵をはる（面の点→絵の点は、絵を写したときと同じ式）。板のままだと、3Dのカメラとクォータービューでマスのならび方がちがい、マスごとの壁がつながらない。
    かえす物：面のならび。面は4つの点 [x,y,z（3D・マス）, 絵の点x,y（足もと A.px・A.py から）] */
-const G3WT=.3,G3WH=2,G3LH=.2,G3TG={w:.42,f:.2,g:.86},G3TC={};
+const G3WT=.3,G3WH=2,G3LH=.2,G3TG={w:.42,f:.2,g:.86},G3TC={},G3HR={},G3OVW=.05,G3OVH=.035;/* G3OVW：塀・柵・生垣の、となりへつづくはし（東・南）を、となりのマスへのばす長さ。絵は面より1ドットほど東・南にはみ出して描いてあり、その分、西・北のはしがすけるので、となりの絵でかぶせる。G3OVH：家の壁は、ぎゃく（絵の東・南のはしの1ドットが明るいふちの線。2Dでは、あとに描く東・南のマスの絵がその上にかさなって消える）なので、南北にのびる壁だけ、南のはしをその分ちぢめて、南のマスの面を北へのばす（東西にのびる壁は、のばさなくても筋が出ない。のばすと出る） *//* G3HR：物ごとの、まっすぐな所の高さ（見つけたらおぼえる） */
 /* 塀・柵・生垣のあつさ（マス）：よこにつながった絵のはば（(1+あつさ)×32点）から。少し太めにとる（細いと、絵のはしが面から出て切れる） */
 function g3Thick(o,g,door,wide){const k=o+(door?'h':'3');if(G3TC[k]!=null)return G3TC[k];const ch=window.CHIPS&&CHIPS['iso:'+o+':'+(door?'h':'3')];return G3TC[k]=ch?clamp(ch.w/(ch.g===64?2:1)/32-(wide?2:1),.1,.9)+.03:G3TG[g]}
 function g3Faces(it,A,Q){const i=it.own;if(!(i>=0)||typeof iqGrp!=='function')return null;const o=typeAt(i),g=iqGrp(o);if(!g||!Q.length)return null;
-  const x=i%W,z=(i/W)|0,lv=Math.max(0,hiAt(i)),door=HOME_DOORS.has(o)||GATE_IDS.has(o),wide=door&&S.obj[i+1]==='part'&&S.ref[i+1]===i,m=door?(iqDoorHz(i,o,g)?3:12):iqMask(i,g),y0=lv*R3D.HSTEP,R=[];let t,hl;
-  if(g==='h'){t=G3WT;hl=iqFront(i)?G3LH:G3WH}
-  else{t=g3Thick(o,g,door,wide);let top=1e9;for(const q of Q)top=Math.min(top,q.c[1]);hl=Math.max(.1,(isoY((x+.5)*TS,(z+.5)*TS)-lv*IQL-(A.py+top)-IQH/2*t)/IQL)}/* 高さ：絵のいちばん上から（まん中の柱がいちばん高いとして。高めにとる） */
-  const h=t/2,y1=y0+hl*R3D.HSTEP;
-  if(m&3||!(m&12))R.push([m&1?0:.5-h,.5-h,wide?2:m&2?1:.5+h,.5+h]);if(m&12)R.push([.5-h,m&4?0:.5-h,.5+h,m&8?1:.5+h]);
+  const x=i%W,z=(i/W)|0,lv=Math.max(0,hiAt(i)),door=HOME_DOORS.has(o)||GATE_IDS.has(o),wide=door&&S.obj[i+1]==='part'&&S.ref[i+1]===i,m=door?(iqDoorHz(i,o,g)?3:12):iqMask(i,g),y0=lv*R3D.HSTEP,R=[];let t,hl,hp;
+  if(g==='h'){t=G3WT;hp=hl=iqFront(i)?G3LH:G3WH}
+  else{t=g3Thick(o,g,door,wide);let top=1e9;for(const q of Q)top=Math.min(top,q.c[1]);
+    /* 高さ：絵のいちばん上から。絵でいちばん上に見えるのは、上の面の北西のかど（マスの中の x+z がいちばん小さい所）。まっすぐな所（うでだけ）は、うでのはしのかど。はし・かど・とびらは、まん中の柱が高いので、柱のかど */
+    const hOf=s=>Math.max(.1,(isoY(x*TS,z*TS)+s*IQH/2-lv*IQL-(A.py+top))/IQL),st=!door&&(m===3||m===12);
+    hp=hOf(st?.5-t/2:1-t);if(st)G3HR[o]=hp;else{const n=door?typeAt(i+(m===3?-1:-W)):o;hl=Math.min(hp,G3HR[n]||G3HR[door?typeAt(i+(m===3?1:W)):o]||hp)}}
+  if(hl==null)hl=hp;const G3OV=g==='h'?-G3OVH:G3OVW,G3OH=g==='h'?G3OVH:0,G3OX=g==='h'?0:G3OVW,h=t/2,y1=y0+hl*R3D.HSTEP,y2=y0+hp*R3D.HSTEP;
+  if(m&3||!(m&12))R.push([m&1?0:.5-h,.5-h,wide?2+G3OX:m&2?1+G3OX:.5+h,.5+h,1,!(m&2),y1]);if(m&12)R.push([.5-h,m&4?-G3OH:.5-h,.5+h,m&8?1+G3OV:.5+h,!(m&8),1,y1]);/* 5・6つめ：南・東の面を作るか（となりへつづくはしの面は、壁の中なので作らない。作ると、ふちが筋になって見える） */
+  if(hp>hl+.01)R.push(wide?[1-h,.5-h,1+h,.5+h,1,1,y2]:[.5-h,.5-h,.5+h,.5+h,1,1,y2]);/* まん中の高い柱（はし・かど・とびら） */
   const V=(X,Y,Z)=>[X,Y,Z,isoX(X*TS,Z*TS)-A.px,isoY(X*TS,Z*TS)-Y/R3D.HSTEP*IQL-A.py],F=[];
-  for(const r of R){const a=x+r[0],b=z+r[1],c=x+r[2],d=z+r[3];
-    F.push([V(a,y1,b),V(c,y1,b),V(c,y1,d),V(a,y1,d)],[V(a,y1,d),V(c,y1,d),V(c,y0,d),V(a,y0,d)],[V(c,y1,d),V(c,y1,b),V(c,y0,b),V(c,y0,d)])}
+  for(const r of R){const a=x+r[0],b=z+r[1],c=x+r[2],d=z+r[3],y=r[6];
+    F.push([V(a,y,b),V(c,y,b),V(c,y,d),V(a,y,d)]);if(r[4])F.push([V(a,y,d),V(c,y,d),V(c,y0,d),V(a,y0,d)]);if(r[5])F.push([V(c,y,d),V(c,y,b),V(c,y0,b),V(c,y0,d)])}
   return F}
 function g3Back(){const r=G3X.dr;g3Mode(Math.min(G3DMAX,ctx.canvas.width/r[2]),r[0],r[1],0,0)}
 /* 物の描くわく（足もとからのゲームの点） */
