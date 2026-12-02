@@ -76,7 +76,7 @@ function g3Cap(it,now){const A=it.A;
   G3X.cq=[];G3X.ras=0;G3X.lz=0;G3X.nolift=true;g3Mode(G3K,A.px,A.py,0,0);G3X.rec=true;
   try{standTf(ctx,G3K,A.fx,A.fy,A.px,A.py);it.draw()}catch(e){G3X.ras=1}finally{G3X.rec=false}
   const anc=g3Anc(A);if(G3X.lz)anc[1]+=G3X.lz/LIFT*R3D.HSTEP;
-  if(!G3X.ras){const F=g3Faces(it,A,G3X.cq)||(it.box&&it.box.faces&&it.box.faces.length?it.box.faces:null);/* 屋根の列：面は、わく（box.faces）から */G3X.cq.forEach((q,i)=>{q.a=anc;q.own=it.own;q.ly=Math.min(i,2);if(F)q.faces=F;G3X.q.push(q)});G3X.nolift=false;g3Back();return}
+  if(!G3X.ras){const F=g3Faces(it,A,G3X.cq)||(it.box&&it.box.faces&&it.box.faces.length?it.box.faces:null);/* 屋根の列：面は、わく（box.faces）から */const FQ=it.box&&it.box.fq;G3X.cq.forEach((q,i)=>{q.a=anc;q.own=it.own;q.ly=Math.min(i,2);if(FQ)q.faces=FQ[Math.min(i,FQ.length-1)];else if(F)q.faces=F;G3X.q.push(q)});G3X.nolift=false;g3Back();return}
   /* 2回め：コードで描く所がある物は、その物ぜんぶを、毎コマ描く絵のページへ。ここでは場所だけとっておき、描くのは g3RasFlush（ぜんぶの大きさがわかってから、つめる） */
   const R=g3Box(it,A);if(R[2]>R[0]&&R[3]>R[1]){const q={raster:{x:0,y:0},sx:0,sy:0,sw:0,sh:0,c:[R[0],R[1],R[2],R[1],R[2],R[3],R[0],R[3]],a:anc,al:1,own:it.own,faces:it.box&&it.box.faces&&it.box.faces.length?it.box.faces:null};G3X.q.push(q);G3X.rq.push({it,A,R,q})}
   G3X.nolift=false;g3Back()}
@@ -179,16 +179,16 @@ function g3Rain(){return S&&S.rain&&!snowNow()?(typeof stormNow==='function'&&st
 function g3End(now){if(!G3.on)return;g3Normal();{const v=dcNow(),n=G3X.night;R3D.light({aur:n?g3Aur():0,rain:g3Rain(),hd:HD2D,glow:HDGLOW,big:g3Big(now),wx:g3Wx(),sun:v.sun,amb:v.amb,sky:v.sky,el:v.el,dk:n?n.dk:0,dkc:n?n.dkc:[0,0,0],lm:n?G3LM.c:null,lw:n?G3LM.wc:null,lmr:n?n.lmr:null});G3X.night=null}/* 時間の色と夜（js/3d/r3d.js の light） */G3X.spl&&G3X.spl.forEach(g3Off);R3D.spirits(G3X.spl||[]);G3X.spl=[];R3D.sprites(G3X.q,G3X.used);if(navigator.webdriver&&!window.G3DRAW)return;/* 自動のテスト（GPUなしで1まい約1.2秒）では、3Dの絵は描かない。写真をとるときは window.G3DRAW=true */R3D.render(now)}
 /* ---- 地形のもと（マップがかわったら、かわった所だけ3Dで作りなおす） ---- */
 function g3World(){const first=G3X.S!==S;if(!first&&++G3X.sync%15)return;
-  const n=W*H,hi=new Int8Array(n),kind=new Uint8Array(n),flat=new Uint8Array(n),fcol=new Uint8Array(n*3),fsig=new Int32Array(n),K=R3D.K,RM=typeof riftM==='function'?riftM():null;
+  const n=W*H,hi=new Int8Array(n),kind=new Uint8Array(n),flat=new Uint8Array(n),fcol=new Uint8Array(n*3),fsig=new Int32Array(n),K=R3D.K,RM=typeof riftM==='function'?riftM():null,SM=typeof skyM==='function'?skyM():null,sky=new Uint8Array(n);/* sky：雲の海のマス（風）。3Dの水は、ここだけ雲の色（池・川は、ほかのステージと同じ水） */
   for(let j=0;j<n;j++){hi[j]=S.hi?S.hi[j]|0:0;const g=S.ground[j],f=S.floor&&S.floor[j];
     kind[j]=g===1&&!(RM&&RM[j]===1)?K.WATER:g===2?K.FORD:f&&G3PATH.has(f)?K.PATH:f&&BL[f]&&BL[f].floor?K.FLOOR:REV.has(j)?K.GRASS:K.BARE;
-    if(f&&G3FCOL[f]){const c=G3FCOL[f];fcol[j*3]=c[0];fcol[j*3+1]=c[1];fcol[j*3+2]=c[2]}
+    if(SM&&SM[j]===1)sky[j]=1;if(f&&G3FCOL[f]){const c=G3FCOL[f];fcol[j*3]=c[0];fcol[j*3+1]=c[1];fcol[j*3+2]=c[2]}
     flat[j]=S.obj[j]?1:0;if(g3FloorNeed(j))fsig[j]=(G3FS[f]||1)*64+(HOME_DOORS.has(S.obj[j])?2:HOME_WALLS.has(S.obj[j])?1:0)+(hi[j]+8)*4096+S.ground[j]*262144}/* 床の絵がかわるもと（となりがかわると、このマスの道のつなぎもかわる） */
   if(first||!G3X.W){G3X.S=S;g3FloorInit();G3FA.map.clear();G3FA.n=0;G3FA.pend.clear();const fslot=new Int16Array(n).fill(-1);for(let j=0;j<n;j++)if(fsig[j])fslot[j]=g3FloorCell(j);
-    G3X.W={W,H,hi,kind,flat,fcol,fsig,fslot,fart:G3FA.c,stage:WD};G3FA.dirty=false;R3D.setWorld(G3X.W);return}
+    G3X.W={W,H,hi,kind,sky,flat,fcol,fsig,fslot,fart:G3FA.c,stage:WD};G3FA.dirty=false;R3D.setWorld(G3X.W);return}
   const o=G3X.W;let x0=W,y0=H,x1=-1,y1=-1;const box=j=>{const x=j%W,y=(j/W)|0;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y};
-  const fs=[];for(let j=0;j<n;j++){if(o.fsig[j]!==fsig[j])fs.push(j);if(o.hi[j]!==hi[j]||o.kind[j]!==kind[j]||o.flat[j]!==flat[j]||o.fcol[j*3]!==fcol[j*3]||o.fsig[j]!==fsig[j])box(j)}
+  const fs=[];for(let j=0;j<n;j++){if(o.fsig[j]!==fsig[j])fs.push(j);if(o.hi[j]!==hi[j]||o.kind[j]!==kind[j]||o.sky[j]!==sky[j]||o.flat[j]!==flat[j]||o.fcol[j*3]!==fcol[j*3]||o.fsig[j]!==fsig[j])box(j)}
   if(fs.length||G3FA.pend.size&&!(G3X.sync%60)){const R=new Set(G3FA.pend);for(const j of fs){const x=j%W,y=(j/W)|0;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const q=j+dy*W+dx;if(x+dx>=0&&x+dx<W&&y+dy>=0&&y+dy<H)R.add(q)}}/* となりの道のつなぎも */
     o.fsig.set(fsig);for(const j of R){const s=fsig[j]?g3FloorCell(j):-1;if(s!==o.fslot[j]){o.fslot[j]=s;box(j)}}}
-  if(x1<0)return;o.hi.set(hi);o.kind.set(kind);o.flat.set(flat);o.fcol.set(fcol);R3D.dirty(x0,y0,x1,y1,G3FA.dirty);G3FA.dirty=false}
+  if(x1<0)return;o.hi.set(hi);o.kind.set(kind);o.sky.set(sky);o.flat.set(flat);o.fcol.set(fcol);R3D.dirty(x0,y0,x1,y1,G3FA.dirty);G3FA.dirty=false}
 const G3FS={};BLOCKS.forEach((b,i)=>{G3FS[b]=i+1});/* 床のしゅるいの番号 */
