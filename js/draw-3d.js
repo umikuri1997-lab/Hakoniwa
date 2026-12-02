@@ -41,7 +41,7 @@ function g3Hook(){if(C0.drawImage)return;for(const n of['drawImage','fill','fill
   ctx.drawImage=function(im){if(!G3X.rec)return C0.drawImage.apply(this,arguments);g3RecImg(this,arguments)};
   for(const n of['fill','fillRect','stroke','strokeRect','fillText','strokeText','putImageData','clip'])ctx[n]=function(){if(!G3X.rec)return C0[n].apply(this,arguments);G3X.ras=1}}
 function g3RecImg(c,a){const im=a[0];if(G3X.ras)return;
-  const ok=im&&(im._chip===1&&im.ok===1||im instanceof HTMLImageElement&&im.complete&&im.naturalWidth>0&&im.width<=1024&&im.height<=1024);
+  const ok=im&&(im._chip===1&&im.ok===1||im instanceof HTMLImageElement&&im.complete&&im.naturalWidth>0&&im.width<=1024&&im.height<=1024||im instanceof HTMLCanvasElement&&im.ok===1&&im.width>0&&im.width<=1024&&im.height<=1024);/* ok=1 のキャンバス：アトラスから切り出した、かわらない絵（アイコンなど）。板にする（毎コマ描く絵にすると、実ったベリーの茂みがぜんぶ毎コマ描きなおしになって重い） */
   if(!ok||c.globalCompositeOperation!=='source-over'||c.filter&&c.filter!=='none'){G3X.ras=1;return}
   let sx=0,sy=0,sw=im.width,sh=im.height,dx,dy,dw,dh;if(a.length>=9){sx=a[1];sy=a[2];sw=a[3];sh=a[4];dx=a[5];dy=a[6];dw=a[7];dh=a[8]}else if(a.length>=5){dx=a[1];dy=a[2];dw=a[3];dh=a[4]}else{dx=a[1];dy=a[2];dw=sw;dh=sh}
   if(!(sw>0&&sh>0))return;const M=c.getTransform(),P=(x,y)=>[M.a*x+M.c*y+M.e,M.b*x+M.d*y+M.f];
