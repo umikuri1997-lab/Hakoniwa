@@ -145,23 +145,34 @@ function iqRoofBuild(h){
     let rb=-1;for(const j of F)if(j%W===cx)rb=Math.max(rb,(j/W)|0);cols.push({x:cx,b0:rb,cv,x0:X0/IQRS,y0:Y0/IQRS,tint:null,tk:''})}
   /* あらしの日のぬれた点の場所：列の絵の中の、屋根のドット（妻はのぞかない。少しだけ） */
   const glint=[];for(const c of cols){const w=c.cv.width,hh=c.cv.height,d=c.cv.getContext('2d').getImageData(0,0,w,hh).data,n=Math.max(2,Math.round(w*hh/2600));for(let i=0;i<n*3&&glint.length<1e4;i++){const X=Math.floor(hash(c.x*31+i*7+h.y0)*w),Y=Math.floor(hash(c.x*17+i*13+h.x0)*hh);if(d[(Y*w+X)*4+3]>200&&d[(Y*w+X)*4+3]<256&&i%3===0)glint.push([c.x,c.x0+X/IQRS,c.y0+Y/IQRS])}}
-  return{cols,glint}}
+  return{cols,glint,cells,gab,lv}}
 /* 屋根の絵（作りなおしが要るときだけ作る） */
 function iqRoofOf(h,now){if(!h._rk){h._rw=[...h.set].map(typeAt).filter((v,i,a)=>a.indexOf(v)===i);h._rk=[...h.set,...h.inside].sort((a,b)=>a-b).join(',')+'|'+[...h.set].reduce((m,j)=>Math.max(m,hiAt(j)),0)}/* 家の形（HOUSES を作りなおすまで同じ） */
   const key=h._rk+'|'+(S.roofCol&&S.roofCol[hKey(h)]||'')+'|'+WD+'|'+Math.round((FEELC.snow||0)*20);
   let v=IQROOF.get(hKey(h));if(v&&v.key===key)return v.r;if(!now&&IQRBF===IQRF)return v?v.r:null;/* 1コマに作りなおすのは1けんだけ。それまでは前の絵 */
-  IQRBF=IQRF;const r=iqRoofBuild(h);if(!r)return v?v.r:null;/* 部品の絵がまだ読みこめていない：つぎのコマで */if(v)for(const c of v.r?v.r.cols:[]){c.cv.width=c.cv.height=0;if(c.tint)c.tint.width=c.tint.height=0}/* 前の絵を手ばなす */IQROOF.set(hKey(h),{key,r});return r}
+  IQRBF=IQRF;const r=iqRoofBuild(h);if(!r)return v?v.r:null;/* 部品の絵がまだ読みこめていない：つぎのコマで */if(v)for(const c of v.r?v.r.cols:[]){c.cv.width=c.cv.height=0;if(c.cv3)c.cv3.width=c.cv3.height=0;if(c.tint)c.tint.width=c.tint.height=0}/* 前の絵を手ばなす */IQROOF.set(hKey(h),{key,r});return r}
 let IQRF=0,IQRBF=-1;/* 描いたコマの番号・さいごに屋根を作ったコマ */
 /* 1列ぶんの屋根を描く（時間の色・ぬれた点も） */
 function iqRoofColDraw(c,h,col,G,A,now){const k=dpr*cam.z,O=isoOff(k);c.save();c.setTransform(k/IQRS,0,0,k/IQRS,O[0]+k*col.x0,O[1]+k*col.y0);c.imageSmoothingEnabled=false;c.globalAlpha=A;
-  const r=c===ctx&&!G3.on&&dcLayer('r');/* 3D では、屋根も日の光の色（js/3d） */let im=col.cv;if(r){if(col.tk!==r){if(!col.tint){col.tint=document.createElement('canvas')}const t=col.tint;t.width=col.cv.width;t.height=col.cv.height;const g=t.getContext('2d');g.drawImage(col.cv,0,0);g.globalCompositeOperation='multiply';g.fillStyle=r;g.fillRect(0,0,t.width,t.height);g.globalCompositeOperation='destination-in';g.drawImage(col.cv,0,0);col.tk=r}im=col.tint}/* 屋根の時間の色（daycolor.js の r）：屋根の形にかけ算 */
+  const r=c===ctx&&!G3.on&&dcLayer('r');/* 3D では、屋根も日の光の色（js/3d） */let im=col.cv;if(G3.on){if(!col.cv3){const m=document.createElement('canvas');m.width=col.cv.width;m.height=col.cv.height;const g=m.getContext('2d');for(const dx of[-3,-2,-1,1,2,3])g.drawImage(col.cv,dx,0);g.drawImage(col.cv,0,0);try{const d=g.getImageData(0,0,m.width,m.height),a=d.data;for(let i=3;i<a.length;i+=4)if(a[i]>=48&&a[i]<255)a[i]=255;g.putImageData(d,0,0)}catch(e){}/* ふちのうすいドットは、うすくしない（となりの列とのさかいが、すけて線になる） */col.cv3=m}im=col.cv3}/* 3D：絵のふちを、よこに3ドット外へのばした絵（たてにものばすと、のきの下に色がはみ出す）（列のさかいの面が、ふちのすきまを読まないように） */if(r){if(col.tk!==r){if(!col.tint){col.tint=document.createElement('canvas')}const t=col.tint;t.width=col.cv.width;t.height=col.cv.height;const g=t.getContext('2d');g.drawImage(col.cv,0,0);g.globalCompositeOperation='multiply';g.fillStyle=r;g.fillRect(0,0,t.width,t.height);g.globalCompositeOperation='destination-in';g.drawImage(col.cv,0,0);col.tk=r}im=col.tint}/* 屋根の時間の色（daycolor.js の r）：屋根の形にかけ算 */
   c.drawImage(im,0,0);
   if(FEELC.wet){c.fillStyle='#eef6ff';let n=0;for(const[cx,gx,gy]of G){if(cx!==col.x)continue;n++;const tw=.35+.25*Math.sin(now/420+h.x0+n*1.7);c.globalAlpha=A*Math.max(0,tw);c.fillRect(Math.round((gx-col.x0)*IQRS),Math.round((gy-col.y0)*IQRS),3+(n%3),2)}}/* あらしの日：ぬれて光る点が、ゆっくりまたたく */
   c.restore()}
 /* 家ぜんぶの屋根を、いま描く（テスト） */
 function iqRoofDraw(c,h,A){const R=iqRoofOf(h,true);if(!R)return;for(const col of R.cols)iqRoofColDraw(c,h,col,R.glint,A,performance.now())}
+/* 3D：屋根の列の絵をはる、ほんとうの屋根の形の面（draw-3d.js・js/3d/sprites.js の faces）。マスを IQR3N×IQR3N に分け、部品の高さの式（iqRProf・iqRXr）で坂の面を作る。
+   妻（gab）は、壁の外の面（マスのまん中から .15）に立てた面を、屋根の高さまで。面の点は [x,y,z（3D・マス）, 絵の点x,y（クォータービューの点）]。列（x）ごとにまとめる */
+const IQR3N=8,IQR3UP=.09,IQR3OV=.025;/* マスを分ける数・屋根を上げる高さ（だん。のきは壁のまん中より外で壁の上より低くなるので、壁の上の面が屋根から出ないように）・列のさかいのかさね（マス） */
+function iqRoof3(R){if(R.f3)return R.f3;const HS=R3D.HSTEP,y0=(R.lv+IQWALLH/IQL)*HS,M=new Map(),N=IQR3N,
+    V=(X,Z,hh)=>{const Y=y0+hh*HS;return[X,Y+IQR3UP*HS,Z,isoX(X*TS,Z*TS),isoY(X*TS,Z*TS)-Y/HS*IQL]},push=(cx,f)=>{let L=M.get(cx);if(!L)M.set(cx,L=[]);L.push(f)},
+    hf=(ps,x,y)=>{let b=null,bh=-1e9;for(const p of ps){const hh=iqRHgt(p,x,y);if(hh!=null&&hh>bh){bh=hh;b=p}}if(!b)return null;const P=iqRProf(b.t);return(u,v)=>b.z+P[2](b.o==='h'?v:u)};
+  for(const[j,ps]of R.cells){const cx=j%W,cy=(j/W)|0;for(let b=0;b<N;b++)for(let a=0;a<N;a++){const f=hf(ps,(a+.5)/N,(b+.5)/N);if(!f)continue;const u0=a?a/N:-IQR3OV,u1=a<N-1?(a+1)/N:1+IQR3OV,v0=b/N,v1=(b+1)/N;/* 列のさかいは、少しかさねる（列の絵のはしの1ドットのすきまをふさぐ） */
+    push(cx,[V(cx+u0,cy+v0,f(u0,v0)),V(cx+u1,cy+v0,f(u1,v0)),V(cx+u1,cy+v1,f(u1,v1)),V(cx+u0,cy+v1,f(u0,v1))])}}
+  for(const g of R.gab){const ps=R.cells.get(g.cy*W+g.cx);if(!ps)continue;const q=.5+.15;for(let a=0;a<N;a++){const s0=a/N,s1=(a+1)/N,hz=g.o==='h',f=hz?hf(ps,q,(a+.5)/N):hf(ps,(a+.5)/N,q);if(!f)continue;
+    push(g.cx,hz?[V(g.cx+q,g.cy+s1,f(q,s1)),V(g.cx+q,g.cy+s0,f(q,s0)),V(g.cx+q,g.cy+s0,0),V(g.cx+q,g.cy+s1,0)]:[V(g.cx+s0,g.cy+q,f(s0,q)),V(g.cx+s1,g.cy+q,f(s1,q)),V(g.cx+s1,g.cy+q,0),V(g.cx+s0,g.cy+q,0)])}}
+  return R.f3=M}
 /* 家ごとに、列の屋根を足もとの順に足す（add は draw-world の D に足す関数）。屋根のすけぐあいは、いままでどおり roofAOf */
-function iqRoofsAdd(add,x0,y0,x1,y1){IQRF++;for(const h of HOUSES){if(h.y1<y0-2||h.y0>y1+2||h.x1<x0-2||h.x0>x1+2)continue;const A=roofAOf(h);if(A<=0)continue;const R=iqRoofOf(h);if(!R)continue;const RA=objFoot(h.x0,h.y0,h.x1-h.x0+1,h.y1-h.y0+1,h.y0*W+h.x0);if(G3.on){const e=(h.x1+1.3)*TS,f=(h.y1+1.3)*TS;RA.px=isoX(e,f);RA.py=isoY(e,f)-RA.lv*IQL}/* 3D：板は家の手前の角に立てる（まん中に立てると、手前の壁が屋根より前に出る） *//* 3D：屋根の列は、家の足もとに立てる板（draw-3d.js。2D では、iqRoofColDraw が自分で描き方をきめる） */for(const col of R.cols){const bx=[col.x0-RA.px-2,col.y0-RA.py-2,col.x0+col.cv.width/IQRS-RA.px+2,col.y0+col.cv.height/IQRS-RA.py+2];bx.iso=1;/* 3D：板のわく＝この列の絵の四角（足もとからのクォータービューの点。わくがないと、きまった大きさで切れて屋根がかける） */add(col.b0+1.001,3,bx,()=>iqRoofColDraw(ctx,h,col,R.glint,A,performance.now()),-1,RA,col.x+col.b0+1.35)}}}
+function iqRoofsAdd(add,x0,y0,x1,y1){IQRF++;for(const h of HOUSES){if(h.y1<y0-2||h.y0>y1+2||h.x1<x0-2||h.x0>x1+2)continue;const A=roofAOf(h);if(A<=0)continue;const R=iqRoofOf(h);if(!R)continue;const RA=objFoot(h.x0,h.y0,h.x1-h.x0+1,h.y1-h.y0+1,h.y0*W+h.x0);if(G3.on){const e=(h.x1+1.3)*TS,f=(h.y1+1.3)*TS;RA.px=isoX(e,f);RA.py=isoY(e,f)-RA.lv*IQL}/* 3D：板は家の手前の角に立てる（まん中に立てると、手前の壁が屋根より前に出る） *//* 3D：屋根の列は、家の足もとに立てる板（draw-3d.js。2D では、iqRoofColDraw が自分で描き方をきめる） */for(const col of R.cols){const bx=[col.x0-RA.px-2,col.y0-RA.py-2,col.x0+col.cv.width/IQRS-RA.px+2,col.y0+col.cv.height/IQRS-RA.py+2];bx.iso=1;if(G3.on){if(!col.f3r)col.f3r=(iqRoof3(R).get(col.x)||[]).map(f=>f.map(v=>[v[0],v[1],v[2],v[3]-RA.px,v[4]-RA.py]));bx.faces=col.f3r}/* 3D：板のわく＝この列の絵の四角（足もとからのクォータービューの点。わくがないと、きまった大きさで切れて屋根がかける） */add(col.b0+1.001,3,bx,()=>iqRoofColDraw(ctx,h,col,R.glint,A,performance.now()),-1,RA,col.x+col.b0+1.35)}}}
 /* 夜の窓のあかり：灯りのある家の、外を向いた窓（よこの壁は南の面・たての壁は東の面）を、夜の暗さの上に描く（iso:win:window:lit）。
    こさは、家ごとにともる・消える（feelWin）×時刻（DAYC の win）。手前の背の高い物の絵にかさなる窓は描かない（暗さの上なので、かくれずに出てしまう） */
 function iqWinRect(key,i,lv){const ch=CHIPS[key];if(!ch)return null;const k=ch.g===64?.5:1,wx=(i%W+.5)*TS,wy=(((i/W)|0)+.5)*TS,l=isoX(wx,wy)-ch.ax*k,t=isoY(wx,wy)-lv*IQL-ch.ay*k;return[l,t,l+ch.w*k,t+ch.h*k]}
