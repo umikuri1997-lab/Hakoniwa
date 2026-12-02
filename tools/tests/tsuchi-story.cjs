@@ -71,10 +71,10 @@ const assert=require('node:assert/strict');
   await run(`(()=>{camAnim=null;BOSSHOLD=0})()`);await talk();
   const n2=await J(`(()=>{const e=tsOokE(),t=S.res.find(r=>r.name===TOTO),d0=Math.hypot(e.x-t.x,e.y-t.y);glHit(Math.floor(e.x),Math.floor(e.y),0,e);const hit=S.ts.ok.hit,hp=e.hp===e.max;e.stun=0;e.x=t.x+1.2;e.y=t.y;updEnemy(e,1);return{d0,hit,hp,met:e.met,flee:e.flee}})()`);
   console.log(JSON.stringify(n2));assert.ok(n2.d0>=8);assert.equal(n2.hit,1);assert.ok(n2.hp,'体力はへらない');assert.equal(n2.met,1);assert.ok(!n2.flee,'会話の前には、にげない');
-  await run(`tsTick()`);await talk();
+  await run(`(()=>{document.querySelectorAll('.idea-reveal,.pxpopw').forEach(e=>e.remove());GIFT_ACTIVE=false;tsTick()})()`);await talk();
   const n3=await J(`(()=>{const e=tsOokE(),t=S.res.find(r=>r.name===TOTO),ib=S.res.find(r=>r.name===IBUKI);const r={prot:e.prot,ibd:Math.hypot(ib.x-t.x,ib.y-t.y)};glHit(Math.floor(e.x),Math.floor(e.y),0,e);r.f1=e.flee;glHit(Math.floor(e.x),Math.floor(e.y),0,e);r.f2=e.flee;r.hit=S.ts.ok.hit;for(let i=0;i<400&&!e.gone;i++){e.stun=0;updEnemy(e,1)}r.gone=e.gone;r.hole=Math.hypot(e.x-(S.ts.hole%W+.5),e.y-(((S.ts.hole/W)|0)+.5));return r})()`);
   console.log(JSON.stringify(n3));assert.equal(n3.prot,1);assert.ok(n3.ibd<1.5,'イブキがトトの前');assert.ok(!n3.f1);assert.ok(n3.f2,'3回で、にげる');assert.equal(n3.hit,3);assert.ok(n3.gone&&n3.hole<1,'巣穴へ');
-  await run(`tsTick()`);await talk();
+  await run(`(()=>{document.querySelectorAll('.idea-reveal,.pxpopw').forEach(e=>e.remove());GIFT_ACTIVE=false;tsTick()})()`);await talk();
   const n4=await J(`(()=>({down:!!S.flags.tsOokDown,en:S.enemies.length,g:S.res.filter(r=>r.tsNight).length}))()`);
   console.log(JSON.stringify(n4));assert.ok(n4.down);assert.equal(n4.en,0);assert.equal(n4.g,0);
   /* 朝：目標のお話 */
