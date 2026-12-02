@@ -83,9 +83,9 @@ function g3Cap(it,now){const A=it.A;
 /* 毎コマ描く絵のページに、ためた物（G3X.rq）を描く。ページは小さく、入らない物は出なくなるので：高さの順にならべてつめる（たなのむだをへらす）。
    ぜんぶの広さがページの7わりをこえるときは、そのコマだけ、ぜんぶを同じ割合であらく描く（消える物を出さない）。描くのは、地面の絵を描いているキャンバスのすみをかりる */
 function g3RasFlush(){const L=G3X.rq;if(!L.length)return;const RS=G3X.ras_pg,RW=RS.c.width,RH=RS.c.height,c=ctx.canvas,rg=RS.g;let sum=0;for(const e of L)sum+=(e.R[2]-e.R[0])*(e.R[3]-e.R[1]);
-  let kr=G3RK;const cap=RW*RH*.7;if(sum*kr*kr>cap)kr=Math.sqrt(cap/sum);
-  for(const e of L){e.w=Math.ceil((e.R[2]-e.R[0])*kr);e.h=Math.ceil((e.R[3]-e.R[1])*kr)}L.sort((p,q)=>q.h-p.h);
-  rg.clearRect(0,0,RW,RH);G3X.used=true;if(!G3X.kc)G3X.kc=document.createElement('canvas');const kc=G3X.kc;let drop=false;
+  if(G3X.used){G3X.rx=0;G3X.ry+=G3X.rh+1;G3X.rh=0}/* 同じコマの2回め（夜の窓の光）：前につめた物をのこして、その下からつめる */let kr=G3RK;const cap=RW*Math.max(0,RH-G3X.ry)*.7;if(sum*kr*kr>cap)kr=Math.sqrt(cap/sum);
+  for(const e of L){e.w=Math.max(1,Math.ceil((e.R[2]-e.R[0])*kr));e.h=Math.max(1,Math.ceil((e.R[3]-e.R[1])*kr))}L.sort((p,q)=>q.h-p.h);
+  if(!G3X.used)rg.clearRect(0,0,RW,RH);G3X.used=true;if(!G3X.kc)G3X.kc=document.createElement('canvas');const kc=G3X.kc;let drop=false;
   for(const e of L){const{it,A,R,q,w,h}=e;if(w>c.width||h>c.height||w>RW){q.drop=drop=true;continue}if(G3X.rx+w>RW){G3X.rx=0;G3X.ry+=G3X.rh+1;G3X.rh=0}if(G3X.ry+h>RH){q.drop=drop=true;continue}
     if(kc.width<w||kc.height<h){kc.width=Math.max(kc.width,w);kc.height=Math.max(kc.height,h)}
     const kg=kc.getContext('2d');kg.clearRect(0,0,w,h);kg.drawImage(c,0,0,w,h,0,0,w,h);/* 地面の絵の、かりる所をとっておく */

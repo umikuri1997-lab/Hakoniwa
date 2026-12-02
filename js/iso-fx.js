@@ -18,11 +18,11 @@ function isoLv(j){return j>=0&&j<W*H?Math.max(0,hiAt(j)):0}
 function isoGroundLv(c,lv){groundTf(c,dpr*cam.z);if(lv&&!(G3.LM&&G3.LM.cs.includes(c)))c.translate(-lv*IQD,-lv*IQD)}/* 3Dのあかりの地図は上から見た絵なので、高さでずらさない */
 /* 地面の物を描くとき、せかいの点の y からひく高さ（クォータービューは0。段は isoGroundLv でつける） */
 /* 足もと A で立てて描く（おわったら、もとの描き方にもどす） */
-function isoStand(c,A,f){if(G3.on&&G3X.gph&&c===ctx){G3X.gq.push({t:1,own:-1,A,draw:f});return}/* 3D：地面の絵を描いているあいだに立てる絵は、あとで板にする（draw-3d.js の g3Items）。ここで描くと、地面の絵にまざって、ちがう所に出るか見えない */c.save();standTf(c,dpr*cam.z,A.fx,A.fy,A.px,A.py);try{f()}finally{c.restore()}}
+function isoStand(c,A,f,box){if(G3.on&&G3X.gph&&c===ctx){G3X.gq.push({t:1,own:-1,A,draw:f,box});return}/* 3D：地面の絵を描いているあいだに立てる絵は、あとで板にする（draw-3d.js の g3Items）。ここで描くと、地面の絵にまざって、ちがう所に出るか見えない */c.save();standTf(c,dpr*cam.z,A.fx,A.fy,A.px,A.py);try{f()}finally{c.restore()}}
 /* マス j に立つ物（1マス）の足もと */
 function cellFoot(j){return objFoot(j%W,(j/W)|0,1,1,j)}
 /* マス j の物として、そのマスの足もとに立てて描く */
-function isoCell(c,j,f){isoStand(c,cellFoot(j),f)}
+function isoCell(c,j,f){const x=(j%W)*TS,y=((j/W)|0)*TS;isoStand(c,cellFoot(j),f,[x-4,y-8,x+TS+4,y+TS+4])}/* わく：3Dで、毎コマ描くページにとる場所を、そのマスの分だけにする（ないと大きいわくになり、数が多いとページがあふれる） */
 /* せかいの地面の点 (gx,gy)（段の高さをひいていない点）を足もとにする */
 function gFoot(gx,gy){if(caveOn())return cvqPt(gx,gy);/* 洞窟（iso-cave.js） */const j=clamp(Math.floor(gy/TS),0,H-1)*W+clamp(Math.floor(gx/TS),0,W-1),lv=isoLv(j);return{fx:gx,fy:gy-liftOf(j),px:isoX(gx,gy),py:isoY(gx,gy)-lv*IQL,lv}}/* lv：3Dの足もとの高さ（draw-3d.js の g3Anc。ないと、高い段の上で北へずれる） */
 /* 地面の点 (gx,gy) そのものを足もとにする（段の高さをひいていない y で描く絵。高い段の上でも、その段の地面に立つ） */
