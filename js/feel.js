@@ -116,7 +116,7 @@ const FEELCAPS=new Set(['tree','ntree','fruit','deadtree','rock','boulder','berr
 const FEELCAPK=new Set(['furn','build','plant','gift']),FEELCAPNO=new Set(['site','part','matyard']);/* 外に置いた家具・建物にも、上のふちに雪（家の中・屋根の下はのぞく） */
 function feelCapOK(o,i){if(FEELCAPS.has(o))return true;const b=BL[o];if(!b||!FEELCAPK.has(b.kind)||FEELCAPNO.has(o)||FEELIN.has(i))return false;if(typeof RFC!=='undefined'&&RFC.has(i))return false;return true}
 function feelCap(c,o,i,x,y,g){const st=snowCapStage();if(!st||!feelCapOK(o,i))return;if(feelMelt(i))return;const ch=TREES.has(o)?plantChip(o,i,g):chipOf(o,i);if(!ch)return;const src=ch.src||ch,cap=snowCapOf(src,o);if(!cap)return;
-  const sm=c.imageSmoothingEnabled;c.imageSmoothingEnabled=false;c.save();if(ch.flip){c.translate(2*x+ch.fw,0);c.scale(-1,1)}const im=cap[st-1];if(src.g===64)c.drawImage(im,x+src.ax/2,y+src.ay/2,src.w/2,src.h/2);else c.drawImage(im,x+src.ax,y+src.ay);c.restore();c.imageSmoothingEnabled=sm}
+  const sm=c.imageSmoothingEnabled;c.imageSmoothingEnabled=false;c.save();const IP=src.iso&&typeof isoChipAt==='function'?isoChipAt(c,i,x,y,o):null;/* クォータービューの絵は、drawChip と同じ所・同じ向きに（合わせないと、雪が木からずれて、ちらばった線に見える） */if(IP){x=IP.x;y=IP.y;isoScreenTf(c,IP)}else if(ch.flip){c.translate(2*x+ch.fw,0);c.scale(-1,1)}const im=cap[st-1];if(src.g===64)c.drawImage(im,x+src.ax/2,y+src.ay/2,src.w/2,src.h/2);else c.drawImage(im,x+src.ax,y+src.ay);c.restore();c.imageSmoothingEnabled=sm}
 /* ---------- 雲のかげ（晴れた昼）：1まいの絵をくりかえして、ゆっくり流す ---------- */
 let FEELCL=null;
 function feelCloudPat(c){if(FEELCL)return FEELCL;const N=128,t=document.createElement('canvas');t.width=t.height=N;const g=t.getContext('2d');g.fillStyle='#1e2846';

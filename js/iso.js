@@ -21,7 +21,7 @@ function groundTf(c,k){if(G3.LM&&G3.LM.cs.includes(c)){const L=G3.LM;c.setTransf
 /* 立てる物の描き方：足もとのせかいの点 F（fx,fy）を、画面の点 P（px,py）にうつし、まわりは大きさだけかえて描く */
 function standTf(c,k,fx,fy,px,py){if(G3.on&&!G3.O){const P=g3IsoS(px,py),kk=k/cam.z*P.s;c.setTransform(kk*IQSX,0,0,kk*IQSY,dpr*P.x-kk*IQSX*fx,dpr*P.y-kk*IQSY*fy);return}/* 3D：足もとの点を、3Dのカメラで写した所に */const O=isoOff(k);c.setTransform(k*IQSX,0,0,k*IQSY,k*(px-IQSX*fx)+O[0],k*(py-IQSY*fy)+O[1])}
 /* せかいの点 (wx,wy) を足もとにして、立てる形で描く（高さ lv だんの上） */
-function atPt(c,wx,wy,f,lv){c.save();standTf(c,dpr*cam.z,wx,wy,isoX(wx,wy),isoY(wx,wy)-(lv||0)*IQL);try{f()}finally{c.restore()}}
+function atPt(c,wx,wy,f,lv){if(G3.on&&G3X.gph&&c===ctx){G3X.gq.push({t:1,own:-1,A:{fx:wx,fy:wy,px:isoX(wx,wy),py:isoY(wx,wy)-(lv||0)*IQL},draw:f});return}/* 3D：isoStand と同じ */c.save();standTf(c,dpr*cam.z,wx,wy,isoX(wx,wy),isoY(wx,wy)-(lv||0)*IQL);try{f()}finally{c.restore()}}
 /* 画面の点（CSS の px）とせかいの点 */
 function w2s(wx,wy,lv){if(G3.on){g3View();const P=R3D.project(wx/TS,(lv||0)*R3D.HSTEP,wy/TS);return{x:P.x,y:P.y}}const cx=camCX(),cy=camCY();return{x:VW/2+(isoX(wx,wy)-isoX(cx,cy))*cam.z,y:VH/2+(isoY(wx,wy)-(lv||0)*IQL-isoY(cx,cy))*cam.z}}
 function s2w(sx,sy){if(G3.on){g3View();const h=R3D.pick(sx,sy);if(h)return{x:h.x*TS,y:h.z*TS,lv:Math.max(0,h.lv)};const p=R3D.plane(sx,sy);return{x:p.x*TS,y:p.z*TS,lv:0}}/* 3D：地形にあたる所（高さ lv もいっしょに） */const cx=camCX(),cy=camCY();return isoInv(isoX(cx,cy)+(sx-VW/2)/cam.z,isoY(cx,cy)+(sy-VH/2)/cam.z)}

@@ -51,19 +51,20 @@ function g3Mode(k,ax,ay,ox,oy){if(G3X.z0==null){G3X.z0=cam.z;G3X.dpr0=dpr;G3X.cx
 function g3Normal(){if(G3X.z0!=null){cam.z=G3X.z0;dpr=G3X.dpr0;G3X.z0=null}G3.O=null}
 /* ---- 1コマのはじめ：カメラ・地形・地面の絵をはじめる ---- */
 function g3Begin(){G3.on=g3Ready()&&!(typeof caveOn==='function'&&caveOn());if(window.R3D&&R3D.ok)R3D.show(G3.on);if(!G3.on)return false;g3Hook();g3View();g3World();
-  G3X.q=[];G3X.sp=[];G3X.used=false;G3X.rx=G3X.ry=G3X.rh=0;if(!G3X.ras_pg)G3X.ras_pg=R3D.raster();
+  G3X.q=[];G3X.sp=[];G3X.gq=[];G3X.rq=[];G3X.gph=true;/* gph：地面の絵を描いているあいだ。gq：そのあいだに立てて描こうとした絵（isoStand・atPt）。g3Items で板にする */G3X.used=false;G3X.rx=G3X.ry=G3X.rh=0;if(!G3X.ras_pg)G3X.ras_pg=R3D.raster();
   /* 地面の絵：画面に見える地面の、クォータービューの点の四角 */
-  const P=[[0,0],[VW,0],[0,VH],[VW,VH]].map(([a,b])=>R3D.plane(a,b)),I=[];for(const p of P)for(const lv of[0,HMAX]){const wx=p.x*TS,wy=p.y*TS;I.push([isoX(wx,wy),isoY(wx,wy)-lv*IQL])}
+  const P=[[0,0],[VW,0],[0,VH],[VW,VH]].map(([a,b])=>R3D.plane(a,b)),I=[];for(const p of P)for(const lv of[0,HMAX]){const wx=p.x*TS,wy=p.z*TS;I.push([isoX(wx,wy),isoY(wx,wy)-lv*IQL])}
   const xs=I.map(q=>q[0]),ys=I.map(q=>q[1]),x0=Math.min(...xs)-16,x1=Math.max(...xs)+16,y0=Math.min(...ys)-16,y1=Math.max(...ys)+16,cw=ctx.canvas.width,ch=ctx.canvas.height;
   const kd=Math.min(G3DMAX,cw/(x1-x0),ch/(y1-y0));G3X.dr=[x0,y0,cw/kd,ch/kd];
   ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cw,ch);g3Mode(kd,x0,y0,0,0);return true}
 /* ---- 奥行きの順の物を描く（render の D）。地面にはる物は地面の絵に、立てる物は板に、せいれいは3Dに ---- */
-function g3Items(D,now){const kd=cam.z;
+function g3Items(D,now){const kd=cam.z;G3X.gph=false;if(G3X.gq.length)D=D.concat(G3X.gq);
   for(const it of D){if(it.t===-1)continue;/* 高い段のマス（地形は3D） */
     if(it.sp){g3Spirit(it.sp,now);continue}
     if(!it.A&&it.t>0&&it.own>=0)it.A=objFoot(it.own%W,(it.own/W)|0,1,1,it.own);/* 壁・ドア・柵など（自分で描き方をきめる立つ物）は、そのマスに立てる */
     if(!it.A){groundTf(ctx,kd);it.draw();continue}/* 地面にはる物 */
     g3Cap(it,now)}
+  g3RasFlush();
   /* 地面の絵をうつして、上にかさねるキャンバスにもどす */
   const c=ctx.canvas;if(!G3X.dc){G3X.dc=document.createElement('canvas')}const dc=G3X.dc;if(dc.width!==c.width||dc.height!==c.height){dc.width=c.width;dc.height=c.height}
   const g=dc.getContext('2d');g.clearRect(0,0,dc.width,dc.height);g.drawImage(c,0,0);g3Normal();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,c.width,c.height);R3D.drape(dc,G3X.dr);
@@ -75,20 +76,24 @@ function g3Cap(it,now){const A=it.A;
   G3X.cq=[];G3X.ras=0;G3X.lz=0;G3X.nolift=true;g3Mode(G3K,A.px,A.py,0,0);G3X.rec=true;
   try{standTf(ctx,G3K,A.fx,A.fy,A.px,A.py);it.draw()}catch(e){G3X.ras=1}finally{G3X.rec=false}
   const anc=g3Anc(A);if(G3X.lz)anc[1]+=G3X.lz/LIFT*R3D.HSTEP;
-  if(!G3X.ras){const F=g3Faces(it,A,G3X.cq);G3X.cq.forEach((q,i)=>{q.a=anc;q.own=it.own;q.ly=Math.min(i,2);if(F)q.faces=F;G3X.q.push(q)});G3X.nolift=false;g3Back();return}
-  /* 2回め：コードで描く所がある物は、その物ぜんぶを、毎コマ描く絵のページへ（地面の絵を描いているキャンバスのすみをかりて描き、うつす） */
-  const R=g3Box(it,A),kr=G3RK,w=Math.ceil((R[2]-R[0])*kr),h=Math.ceil((R[3]-R[1])*kr),RS=G3X.ras_pg,RW=RS.c.width,RH=RS.c.height,c=ctx.canvas;
-  if(w>0&&h>0&&w<=c.width&&h<=c.height){if(G3X.rx+w>RW){G3X.rx=0;G3X.ry+=G3X.rh+1;G3X.rh=0}
-    if(G3X.ry+h<=RH){if(!G3X.kc)G3X.kc=document.createElement('canvas');const kc=G3X.kc;if(kc.width<w||kc.height<h){kc.width=Math.max(kc.width,w);kc.height=Math.max(kc.height,h)}
-      const kg=kc.getContext('2d');kg.clearRect(0,0,w,h);kg.drawImage(c,0,0,w,h,0,0,w,h);/* 地面の絵の、かりる所をとっておく */
-      ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,w,h);ctx.beginPath();ctx.rect(0,0,w,h);C0.clip.call(ctx);
-      g3Mode(kr,A.px+R[0],A.py+R[1],0,0);G3X.lz=0;try{standTf(ctx,kr,A.fx,A.fy,A.px,A.py);it.draw()}catch(e){if(typeof lgErr==='function')lgErr('g3ras',e)}
-      ctx.restore();ctx.save();ctx.setTransform(1,0,0,1,0,0);const rg=RS.g;if(!G3X.used){rg.clearRect(0,0,RW,RH);G3X.used=true}
-      rg.clearRect(G3X.rx,G3X.ry,w,h);rg.drawImage(c,0,0,w,h,G3X.rx,G3X.ry,w,h);ctx.clearRect(0,0,w,h);C0.drawImage.call(ctx,kc,0,0,w,h,0,0,w,h);ctx.restore();
-      const a2=g3Anc(A);if(G3X.lz)a2[1]+=G3X.lz/LIFT*R3D.HSTEP;
-      G3X.q.push({raster:{x:G3X.rx,y:G3X.ry},sx:0,sy:0,sw:w,sh:h,c:[R[0],R[1],R[2],R[1],R[2],R[3],R[0],R[3]],a:a2,al:1,own:it.own,faces:it.box&&it.box.faces&&it.box.faces.length?it.box.faces:null});
-      G3X.rx+=w+1;G3X.rh=Math.max(G3X.rh,h)}}
+  if(!G3X.ras){const F=g3Faces(it,A,G3X.cq)||(it.box&&it.box.faces&&it.box.faces.length?it.box.faces:null);/* 屋根の列：面は、わく（box.faces）から */G3X.cq.forEach((q,i)=>{q.a=anc;q.own=it.own;q.ly=Math.min(i,2);if(F)q.faces=F;G3X.q.push(q)});G3X.nolift=false;g3Back();return}
+  /* 2回め：コードで描く所がある物は、その物ぜんぶを、毎コマ描く絵のページへ。ここでは場所だけとっておき、描くのは g3RasFlush（ぜんぶの大きさがわかってから、つめる） */
+  const R=g3Box(it,A);if(R[2]>R[0]&&R[3]>R[1]){const q={raster:{x:0,y:0},sx:0,sy:0,sw:0,sh:0,c:[R[0],R[1],R[2],R[1],R[2],R[3],R[0],R[3]],a:anc,al:1,own:it.own,faces:it.box&&it.box.faces&&it.box.faces.length?it.box.faces:null};G3X.q.push(q);G3X.rq.push({it,A,R,q})}
   G3X.nolift=false;g3Back()}
+/* 毎コマ描く絵のページに、ためた物（G3X.rq）を描く。ページは小さく、入らない物は出なくなるので：高さの順にならべてつめる（たなのむだをへらす）。
+   ぜんぶの広さがページの7わりをこえるときは、そのコマだけ、ぜんぶを同じ割合であらく描く（消える物を出さない）。描くのは、地面の絵を描いているキャンバスのすみをかりる */
+function g3RasFlush(){const L=G3X.rq;if(!L.length)return;const RS=G3X.ras_pg,RW=RS.c.width,RH=RS.c.height,c=ctx.canvas,rg=RS.g;let sum=0;for(const e of L)sum+=(e.R[2]-e.R[0])*(e.R[3]-e.R[1]);
+  let kr=G3RK;const cap=RW*RH*.7;if(sum*kr*kr>cap)kr=Math.sqrt(cap/sum);
+  for(const e of L){e.w=Math.ceil((e.R[2]-e.R[0])*kr);e.h=Math.ceil((e.R[3]-e.R[1])*kr)}L.sort((p,q)=>q.h-p.h);
+  rg.clearRect(0,0,RW,RH);G3X.used=true;if(!G3X.kc)G3X.kc=document.createElement('canvas');const kc=G3X.kc;let drop=false;
+  for(const e of L){const{it,A,R,q,w,h}=e;if(w>c.width||h>c.height||w>RW){q.drop=drop=true;continue}if(G3X.rx+w>RW){G3X.rx=0;G3X.ry+=G3X.rh+1;G3X.rh=0}if(G3X.ry+h>RH){q.drop=drop=true;continue}
+    if(kc.width<w||kc.height<h){kc.width=Math.max(kc.width,w);kc.height=Math.max(kc.height,h)}
+    const kg=kc.getContext('2d');kg.clearRect(0,0,w,h);kg.drawImage(c,0,0,w,h,0,0,w,h);/* 地面の絵の、かりる所をとっておく */
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,w,h);ctx.beginPath();ctx.rect(0,0,w,h);C0.clip.call(ctx);
+    G3X.nolift=true;g3Mode(kr,A.px+R[0],A.py+R[1],0,0);G3X.lz=0;try{standTf(ctx,kr,A.fx,A.fy,A.px,A.py);it.draw()}catch(er){if(typeof lgErr==='function')lgErr('g3ras',er)}
+    ctx.restore();ctx.save();ctx.setTransform(1,0,0,1,0,0);rg.drawImage(c,0,0,w,h,G3X.rx,G3X.ry,w,h);ctx.clearRect(0,0,w,h);C0.drawImage.call(ctx,kc,0,0,w,h,0,0,w,h);ctx.restore();
+    const a2=g3Anc(A);if(G3X.lz)a2[1]+=G3X.lz/LIFT*R3D.HSTEP;q.a=a2;q.raster.x=G3X.rx;q.raster.y=G3X.ry;q.sw=w;q.sh=h;G3X.rx+=w+1;G3X.rh=Math.max(G3X.rh,h)}
+  G3X.nolift=false;g3Back();if(drop)G3X.q=G3X.q.filter(q=>!q.drop);G3X.rq=[]}
 /* 家の壁・ドア・塀・柵・生垣（つながる物）：カメラを向いた板でなく、ほんとうの壁の形（マスのまん中を通る、あつさ G3WT の「うで」。iso_conn.py の WT・WH・LH と同じ）の、上・南・東の面に、
    クォータービューの絵をはる（面の点→絵の点は、絵を写したときと同じ式）。板のままだと、3Dのカメラとクォータービューでマスのならび方がちがい、マスごとの壁がつながらない。
    かえす物：面のならび。面は4つの点 [x,y,z（3D・マス）, 絵の点x,y（足もと A.px・A.py から）] */
@@ -97,6 +102,10 @@ const G3WT=.3,G3WH=2,G3LH=.2,G3TG={w:.42,f:.2,g:.86},G3TC={},G3HR={},G3OVW=.05,G
 function g3Thick(o,g,door,wide){const k=o+(door?'h':'3');if(G3TC[k]!=null)return G3TC[k];const ch=window.CHIPS&&CHIPS['iso:'+o+':'+(door?'h':'3')];return G3TC[k]=ch?clamp(ch.w/(ch.g===64?2:1)/32-(wide?2:1),.1,.9)+.03:G3TG[g]}
 function g3Faces(it,A,Q){const i=it.own;if(!(i>=0)||typeof iqGrp!=='function')return null;const o=typeAt(i),g=iqGrp(o);if(!g||!Q.length)return null;
   const x=i%W,z=(i/W)|0,lv=Math.max(0,hiAt(i)),door=HOME_DOORS.has(o)||GATE_IDS.has(o),wide=door&&S.obj[i+1]==='part'&&S.ref[i+1]===i,m=door?(iqDoorHz(i,o,g)?3:12):iqMask(i,g),y0=lv*R3D.HSTEP,R=[];let t,hl,hp;
+  if(door&&g!=='h'){/* 塀・柵の門ととびら：柱・アーチ・開いたとびらなど形がいろいろで、箱に合わない（絵が切れて、ばらばらになる）。柵の線の手前の面（南か東）にそって立てた1まいの面に、絵をまるごとはる */
+    t=g3Thick(o,g,door,wide);const h=t/2,hz=m===3,P=hz?z+.5+h:x+.5+h,ux=isoX(TS,0);let L=1e9,T=1e9,Rr=-1e9,B=-1e9;for(const q of Q){L=Math.min(L,q.c[0]);T=Math.min(T,q.c[1]);Rr=Math.max(Rr,q.c[4]);B=Math.max(B,q.c[5])}
+    const C=(ox,oy)=>{const X=hz?P+(ox+A.px)/ux:P,Z=hz?P:P-(ox+A.px)/ux;return[X,(isoY(X*TS,Z*TS)-A.py-oy)/IQL*R3D.HSTEP,Z,ox,oy]};
+    return[[C(L,T),C(Rr,T),C(Rr,B),C(L,B)]]}
   if(g==='h'){t=G3WT;hp=hl=iqFront(i)?G3LH:G3WH}
   else{t=g3Thick(o,g,door,wide);let top=1e9;for(const q of Q)top=Math.min(top,q.c[1]);
     /* 高さ：絵のいちばん上から。絵でいちばん上に見えるのは、上の面の北西のかど（マスの中の x+z がいちばん小さい所）。まっすぐな所（うでだけ）は、うでのはしのかど。はし・かど・とびらは、まん中の柱が高いので、柱のかど */
@@ -154,7 +163,7 @@ function g3Night(dk,dkc,now,x0,y0,x1,y1){const L=G3LM,N=G3LMN;if(!L.c){for(const
 /* 夜の窓のあかり：光った窓の絵を、その壁のマスに立てた板にして、暗さをうけない（iso-conn.js の iqWinList） */
 function g3WinLit(litH){const L=iqWinList(litH,false);if(!L.length)return;const n0=G3X.q.length;
   for(const w of L){const it={t:1,own:w.q,A:objFoot(w.q%W,(w.q/W)|0,1,1,w.q),draw:()=>{ctx.globalAlpha=w.a;try{iqChip(ctx,w.key,w.q,w.lv)}finally{ctx.globalAlpha=1}}};g3Cap(it,0)}
-  g3Normal();for(let i=n0;i<G3X.q.length;i++){G3X.q[i].lit=1;G3X.q[i].ly=3}}/* 窓の絵より手前 */
+  g3RasFlush();g3Normal();for(let i=n0;i<G3X.q.length;i++){G3X.q[i].lit=1;G3X.q[i].ly=3}}/* 窓の絵より手前 */
 /* ---- 1コマのおわり：3Dを描く ---- */
 function g3Big(now){return now<HDBIG?Math.min(1,(HDBIG-now)/600):0}/* 見せ場のにじみ（hd2d.js の hdPost と同じ） */
 function g3Wx(){/* 天気（HD-2D のとき）：2Dと同じ色（hd2d.js の hdWx）を、こさぶん白からまぜて、3Dの光にかける */if(!HD2D)return null;const w=hdWx();if(!w)return null;
