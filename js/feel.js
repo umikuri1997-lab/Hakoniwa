@@ -155,6 +155,10 @@ function feelWarm(c,x0,y0,x1,y1){if(!S||seasonNow()!==3||!HOUSES.length)return;c
   for(const h of HOUSES){if(h.y1<y0-1||h.y0>y1+1||h.x1<x0-1||h.x0>x1+1)continue;const A=roofAOf(h);if(A>=.98)continue;c.globalAlpha=.34*(1-A);for(const q of h.set){isoGroundLv(c,isoLv(q));c.fillRect((q%W)*TS,((q/W)|0)*TS,TS+.5,TS+.5)}}
   c.restore()}
 
+/* 3Dの朝もや：ドットのかたまりでなく、ふちのやわらかい白いだ円（3Dのなめらかな水面に合わせる）。水面の点を3Dのカメラで写した所へ */
+let FEELM3=null;
+function feelMist3(c,wx,wz,i){if(!FEELM3){const m=document.createElement('canvas');m.width=128;m.height=64;const g=m.getContext('2d'),gr=g.createRadialGradient(64,32,0,64,32,32);gr.addColorStop(0,'rgba(255,255,255,.5)');gr.addColorStop(.5,'rgba(255,255,255,.22)');gr.addColorStop(1,'rgba(255,255,255,0)');g.setTransform(2,0,0,1,-64,0);g.fillStyle=gr;g.fillRect(0,0,128,64);FEELM3=m}
+  const P=R3D.project(wx,0,wz),w=(96+hash(i*23)*40)*P.s,h=w*.3,sm=c.imageSmoothingEnabled;c.save();c.setTransform(dpr,0,0,dpr,0,0);c.imageSmoothingEnabled=true;c.drawImage(FEELM3,P.x-w/2,P.y-h*.7,w,h);c.restore();c.imageSmoothingEnabled=sm}
 /* ---------- 空気の層（物・せいれいより上、夜の暗さより下）：朝もや・白い息・のきのしずく・雨のはね ---------- */
 function feelAir(now,x0,y0,x1,y1){if(!S)return;const C=FEELC,A=feelArt(),c=ctx,sm=c.imageSmoothingEnabled,near=cam.z>=FARZ*1.6;c.imageSmoothingEnabled=false;
   if(C.rain&&near){const tk=Math.floor(now/420),ph=(now/420)%1;/* 雨つぶのはね：地面のあちこちで */
@@ -165,7 +169,7 @@ function feelAir(now,x0,y0,x1,y1){if(!S)return;const C=FEELC,A=feelArt(),c=ctx,s
     const u=((now+hash((r.id|0)*37+11)*FEEL_BREATH)%FEEL_BREATH)/1100;if(u>=1)continue;const f=r.face<0?-1:1,bx=r.x*TS+f*(13+u*7)-(f<0?3:0),by=r.y*TS-8-liftOf(i)-u*5,P=v=>Math.round(v*2)/2;c.fillStyle='#ffffff';/* 口のよこから出て、ふくらみながら上へきえる（ドット3つ） */
     const br=()=>{c.globalAlpha=(1-u)*.95;c.fillRect(P(bx),P(by),2.5+u*2,2.5+u*1.5);c.globalAlpha=(1-u)*.8;c.fillRect(P(bx+f*(3.5+u*3)),P(by-2.5-u*2),2+u*3,2+u*2.5);if(u>.2){c.globalAlpha=(1-u)*.6;c.fillRect(P(bx+f*(1.5+u*8)),P(by-5.5-u*4),2+u*2.5,2+u*2)}c.globalAlpha=1};isoStand(c,gFoot(r.x*TS,r.y*TS),br)}/* クォータービューは、その子の足もとに立てて */
   if(C.mist>0&&cam.z>=FARZ){/* 朝もや：水べに、うすい白いもやが、ゆっくり流れる */const s=A.mist;
-    for(let y=Math.max(0,y0);y<Math.min(H,y1);y++)for(let x=Math.max(0,x0-2);x<Math.min(W,x1+2);x++){const i=y*W+x;if(!waterJ(i)||hash(i*19+3)>.3)continue;if(fogAt(i))continue;const dx=Math.sin(now/5200+hash(i*7)*6.283)*14,dy=Math.sin(now/3300+hash(i*11)*6.283)*2;c.globalAlpha=C.mist*(.45+.25*Math.sin(now/2600+hash(i*5)*6.283));isoCell(c,i,()=>feelPut(c,A,s,x*TS-14+dx,y*TS+4+dy-liftOf(i)))}c.globalAlpha=1}
+    for(let y=Math.max(0,y0);y<Math.min(H,y1);y++)for(let x=Math.max(0,x0-2);x<Math.min(W,x1+2);x++){const i=y*W+x;if(!waterJ(i)||hash(i*19+3)>.3)continue;if(fogAt(i))continue;const dx=Math.sin(now/5200+hash(i*7)*6.283)*14,dy=Math.sin(now/3300+hash(i*11)*6.283)*2;c.globalAlpha=C.mist*(.45+.25*Math.sin(now/2600+hash(i*5)*6.283));if(G3.on){feelMist3(c,x+.5+dx/TS,y+.5+dy/TS,i);continue}isoCell(c,i,()=>feelPut(c,A,s,x*TS-14+dx,y*TS+4+dy-liftOf(i)))}c.globalAlpha=1}
   c.imageSmoothingEnabled=sm}
 
 /* ---------- 足音・足もとの反応 ---------- */
