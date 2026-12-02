@@ -60,10 +60,10 @@ const assert=require('node:assert/strict');
   console.log(JSON.stringify(b3),said.slice(0,40));assert.deepEqual(b3.seen,[0,1]);assert.equal(b3.ok.d,b3.ok.today,'その日の夜');assert.equal(b3.clr,2);
   /* 村：2つめの岩の山がくずれ、イブキの紹介 → 目標「夜の谷を守ろう」 */
   await run(`(()=>{document.querySelectorAll('.idea-reveal').forEach(e=>e.remove());GIFT_ACTIVE=false;S.t=(S.hold||0)+(dayNo()-1)*1440+15*60;if(!TSOPEN){camAnim=null;tsTick()}})()`);await page.waitForTimeout(5000);
-  const w1=await J(`(()=>{tsTick();const nq=NEWQ.length;NEWQ.length=0;NEWRES=null;HOLD.clear();checkQuest();return{open:S.ts.rub[1].open,nq,ibNew:S.ts.ibNew,q:QUESTS[S.quest].id}})()`);
+  const w1=await J(`(()=>{document.querySelectorAll('.idea-reveal,.pxpopw').forEach(e=>e.remove());GIFT_ACTIVE=false;/* 岩がくずれたあとに出る、新しい物の知らせをとじる（これが出ているあいだは、イブキの紹介をまつ） */tsTick();const nq=NEWQ.length;NEWQ.length=0;NEWRES=null;HOLD.clear();checkQuest();return{open:S.ts.rub[1].open,nq,ibNew:S.ts.ibNew,q:QUESTS[S.quest].id}})()`);
   console.log(JSON.stringify(w1));assert.equal(w1.open,1);assert.equal(w1.ibNew,0);assert.equal(w1.q,'tsookage');
   /* 20時：前ぶれの会話。トトとイブキは起きて見はる */
-  await run(`(()=>{S.t=(S.hold||0)+(dayNo()-1)*1440+20*60+5;tsTick()})()`);await talk();
+  await run(`(()=>{document.querySelectorAll('.idea-reveal,.pxpopw').forEach(e=>e.remove());GIFT_ACTIVE=false;S.t=(S.hold||0)+(dayNo()-1)*1440+20*60+5;tsTick()})()`);await talk();
   const n1=await J(`(()=>{stepWorld(2);return{eve:S.ts.ok.eve,g:S.res.filter(r=>r.tsNight).map(r=>r.name).sort(),hid:S.res.filter(r=>r.tsNight&&r.hidden).length}})()`);
   console.log(JSON.stringify(n1));assert.equal(n1.eve,1);assert.deepEqual(n1.g,['イブキ','トト']);assert.equal(n1.hid,0);
   /* 22時：ツチノオオカゲが来る（登場）→ イブキ「地われから」 */

@@ -8,6 +8,8 @@ await run(`(()=>{setWorld(0);S=newState(0);LIVE[0]=S;started=true;USERPAUSE=true
 for(let y=CY-12;y<CY+12;y++)for(let x=CX-12;x<CX+12;x++){const j=y*W+x;S.obj[j]='';S.ground[j]=0;S.floor[j]='';S.hi[j]=0;delete S.ref[j];delete S.dyn[j]}
 for(const d of [-3,-2,-1])S.obj[CY*W+CX+d]='salvia';for(let y=CY+3;y<CY+6;y++)for(let x=CX-8;x<CX-4;x++)S.ground[y*W+x]=1;S.res=[];recount();return 1})()`);
 await p.waitForFunction(()=>sacredEval('stageReady()'),{},{timeout:60000});
+/* 図鑑の絵は、チップの画像をよみこんでから（はじめて呼ぶと、まだ読めていない） */
+await p.waitForFunction(()=>sacredEval('CRITKINDS.map(k=>critIcon(k)).every(Boolean)'),{},{timeout:30000});
 const o=await run(`(()=>{cam.z=2;centerOn(CX*TS,CY*TS);setMode('look');const out={};
   const mk=(k,x,y,z)=>({id:CRITID++,k,x,y,hx:x,hy:y,z:z||0,vx:0,vy:0,face:1,t:0,life:999,hop:9,fl:0,ci:0,act:0,ph:0,wait:3});
   const scr=(x,y,c)=>{const q=ptS(c.x,c.y,x*TS,y*TS);return{sx:q.x,sy:q.y}};/* 生き物 c を立てて描いた絵の上の点 → 画面の点 */
@@ -15,7 +17,7 @@ const o=await run(`(()=>{cam.z=2;centerOn(CX*TS,CY*TS);setMode('look');const out
   const one=(k,x,y,z)=>{const c=mk(k,x,y,z);CRIT=[c];S.res=[];const name=tap(c);return {c,name}};
   {const {c,name}=one('bird',CX+.5,CY-1.4);out.bird=[name,!!c.fl,!!c.go]}
   {const {c,name}=one('usagi',CX+1.5,CY+1.5);out.usagi=[name,!!c.fl,!!c.go]}
-  /* 段差の上（高い段）のうさぎも、見えている所でタップできる */{for(let y=CY+6;y<CY+9;y++)for(let x=CX+5;x<CX+9;x++)S.hi[y*W+x]=1;const c=mk('usagi',CX+6.5,CY+7.6);CRIT=[c];S.res=[];const L=uLift(c)/TS,q=scr(c.x,c.y-.2,c);floats.length=0;onTap(q.sx,q.sy);out.usagiHi=[L>0,c.pk&&!floats.length?CRITN[c.k]:'x'];for(let y=CY+6;y<CY+9;y++)for(let x=CX+5;x<CX+9;x++)S.hi[y*W+x]=0}
+  /* 段差の上（高い段）のうさぎも、見えている所でタップできる */{/* 3Dの画面（G3）では、遠い所は画面の外。画面に見える近さに段差をおく */for(let y=CY+1;y<CY+3;y++)for(let x=CX+2;x<CX+5;x++)S.hi[y*W+x]=1;const c=mk('usagi',CX+3.5,CY+1.6);CRIT=[c];S.res=[];const L=uLift(c)/TS,q=scr(c.x,c.y-.2,c);floats.length=0;onTap(q.sx,q.sy);out.usagiOn=q.sy>0&&q.sy<VH&&q.sx>0&&q.sx<VW;out.usagiHi=[L>0,c.pk&&!floats.length?CRITN[c.k]:'x'];for(let y=CY+1;y<CY+3;y++)for(let x=CX+2;x<CX+5;x++)S.hi[y*W+x]=0}
   {const {c,name}=one('fly',CX-2.5,CY+.6,12);const z=critPokeZ(c,performance.now()+500);out.fly=[name,z]}
   {const {c,name}=one('frog',CX-4.5,CY+2.5);out.frog=[name,c.hop,critPokeZ(c,performance.now()+250)]}
   {const {c,name}=one('hotaru',CX-6.5,CY+2.5,10);out.hotaru=[name,!!c.pk]}
@@ -32,7 +34,7 @@ const o=await run(`(()=>{cam.z=2;centerOn(CX*TS,CY*TS);setMode('look');const out
 console.log(JSON.stringify(o));
 assert.deepEqual([o.bird[0],o.bird[1]||o.bird[2]],['ピチュリ',true],'小鳥は飛びたつ');
 assert.ok(o.usagi[0]==='ミミフワ'&&o.usagi[1]&&o.usagi[2],'うさぎはにげる');
-assert.deepEqual(o.usagiHi,[true,'ミミフワ'],'段差の上のうさぎもタップできる');
+assert.ok(o.usagiOn,'画面の中でタップする');assert.deepEqual(o.usagiHi,[true,'ミミフワ'],'段差の上のうさぎもタップできる');
 assert.ok(o.fly[0]==='ヒラリ'&&o.fly[1]>8,'ちょうは高くまう');
 assert.ok(o.frog[0]==='ケロッパ'&&o.frog[1]===0&&o.frog[2]>5,'かえるははねる');
 assert.ok(o.hotaru[0]==='ヨルボシ'&&o.hotaru[1],'ほたるは光る');
