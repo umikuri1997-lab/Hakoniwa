@@ -36,7 +36,7 @@ const assert=require('node:assert/strict');
   const bd=JSON.parse(await run(`(()=>{const r=S.res[2];r.came=dayNo()-15;let d=dayNo()+2;while(!(bdayOn(r,d)&&seasonDay(d)!==CUPDAY&&S.res.every(q=>q===r||!bdayOn(q,d))))d++;return JSON.stringify({id:r.id,name:r.name,d})})()`));
   /* 前の日のないしょ話 */
   await to(bd.d-1,12);
-  const ev=JSON.parse(await run(`(()=>{S.ev=null;bdayEveTick();const k='bdy_${bd.id}_'+bdayYear(${bd.d});const e=SEV1.find(x=>x.k===k);if(!e)return JSON.stringify({});const L=e.L;checkSev();return JSON.stringify({k,at:e.at(),L,q:(S.sevP||[]).includes(k)})})()`));
+  const ev=JSON.parse(await run(`(()=>{/* 花火のごほうびでレベルアップの画面が出ていると、会話は待つ（sevBusy）。とじる */for(const id of['#lvup','#rlv'])$(id).hidden=true;S.ev=null;bdayEveTick();const k='bdy_${bd.id}_'+bdayYear(${bd.d});const e=SEV1.find(x=>x.k===k);if(!e)return JSON.stringify({});const L=e.L;checkSev();return JSON.stringify({k,at:e.at(),L,q:(S.sevP||[]).includes(k)})})()`));
   assert.ok(ev.at,'eve talk ready '+JSON.stringify(ev));assert.equal(ev.L.length,3);assert.ok(ev.L.every(l=>l[0]!==bd.name),'birthday spirit does not hear it');assert.ok(ev.L[0][1].includes(bd.name),'names the birthday spirit');assert.ok(ev.q,'pink bubble queued');
   /* 当日：きまっていたイベントのあとにつづく */
   await to(bd.d,6.02);
