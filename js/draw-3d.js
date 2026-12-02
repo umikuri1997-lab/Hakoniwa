@@ -75,7 +75,7 @@ function g3Cap(it,now){const A=it.A;
   G3X.cq=[];G3X.ras=0;G3X.lz=0;G3X.nolift=true;g3Mode(G3K,A.px,A.py,0,0);G3X.rec=true;
   try{standTf(ctx,G3K,A.fx,A.fy,A.px,A.py);it.draw()}catch(e){G3X.ras=1}finally{G3X.rec=false}
   const anc=g3Anc(A);if(G3X.lz)anc[1]+=G3X.lz/LIFT*R3D.HSTEP;
-  if(!G3X.ras){G3X.cq.forEach((q,i)=>{q.a=anc;q.own=it.own;q.ly=Math.min(i,2);G3X.q.push(q)});G3X.nolift=false;g3Back();return}
+  if(!G3X.ras){const F=g3Faces(it,A,G3X.cq);G3X.cq.forEach((q,i)=>{q.a=anc;q.own=it.own;q.ly=Math.min(i,2);if(F)q.faces=F;G3X.q.push(q)});G3X.nolift=false;g3Back();return}
   /* 2回め：コードで描く所がある物は、その物ぜんぶを、毎コマ描く絵のページへ（地面の絵を描いているキャンバスのすみをかりて描き、うつす） */
   const R=g3Box(it,A),kr=G3RK,w=Math.ceil((R[2]-R[0])*kr),h=Math.ceil((R[3]-R[1])*kr),RS=G3X.ras_pg,RW=RS.c.width,RH=RS.c.height,c=ctx.canvas;
   if(w>0&&h>0&&w<=c.width&&h<=c.height){if(G3X.rx+w>RW){G3X.rx=0;G3X.ry+=G3X.rh+1;G3X.rh=0}
@@ -86,9 +86,25 @@ function g3Cap(it,now){const A=it.A;
       ctx.restore();ctx.save();ctx.setTransform(1,0,0,1,0,0);const rg=RS.g;if(!G3X.used){rg.clearRect(0,0,RW,RH);G3X.used=true}
       rg.clearRect(G3X.rx,G3X.ry,w,h);rg.drawImage(c,0,0,w,h,G3X.rx,G3X.ry,w,h);ctx.clearRect(0,0,w,h);C0.drawImage.call(ctx,kc,0,0,w,h,0,0,w,h);ctx.restore();
       const a2=g3Anc(A);if(G3X.lz)a2[1]+=G3X.lz/LIFT*R3D.HSTEP;
-      G3X.q.push({raster:{x:G3X.rx,y:G3X.ry},sx:0,sy:0,sw:w,sh:h,c:[R[0],R[1],R[2],R[1],R[2],R[3],R[0],R[3]],a:a2,al:1,own:it.own});
+      G3X.q.push({raster:{x:G3X.rx,y:G3X.ry},sx:0,sy:0,sw:w,sh:h,c:[R[0],R[1],R[2],R[1],R[2],R[3],R[0],R[3]],a:a2,al:1,own:it.own,faces:it.box&&it.box.faces&&it.box.faces.length?it.box.faces:null});
       G3X.rx+=w+1;G3X.rh=Math.max(G3X.rh,h)}}
   G3X.nolift=false;g3Back()}
+/* 家の壁・ドア・塀・柵・生垣（つながる物）：カメラを向いた板でなく、ほんとうの壁の形（マスのまん中を通る、あつさ G3WT の「うで」。iso_conn.py の WT・WH・LH と同じ）の、上・南・東の面に、
+   クォータービューの絵をはる（面の点→絵の点は、絵を写したときと同じ式）。板のままだと、3Dのカメラとクォータービューでマスのならび方がちがい、マスごとの壁がつながらない。
+   かえす物：面のならび。面は4つの点 [x,y,z（3D・マス）, 絵の点x,y（足もと A.px・A.py から）] */
+const G3WT=.3,G3WH=2,G3LH=.2,G3TG={w:.42,f:.2,g:.86},G3TC={};
+/* 塀・柵・生垣のあつさ（マス）：よこにつながった絵のはば（(1+あつさ)×32点）から。少し太めにとる（細いと、絵のはしが面から出て切れる） */
+function g3Thick(o,g,door,wide){const k=o+(door?'h':'3');if(G3TC[k]!=null)return G3TC[k];const ch=window.CHIPS&&CHIPS['iso:'+o+':'+(door?'h':'3')];return G3TC[k]=ch?clamp(ch.w/(ch.g===64?2:1)/32-(wide?2:1),.1,.9)+.03:G3TG[g]}
+function g3Faces(it,A,Q){const i=it.own;if(!(i>=0)||typeof iqGrp!=='function')return null;const o=typeAt(i),g=iqGrp(o);if(!g||!Q.length)return null;
+  const x=i%W,z=(i/W)|0,lv=Math.max(0,hiAt(i)),door=HOME_DOORS.has(o)||GATE_IDS.has(o),wide=door&&S.obj[i+1]==='part'&&S.ref[i+1]===i,m=door?(iqDoorHz(i,o,g)?3:12):iqMask(i,g),y0=lv*R3D.HSTEP,R=[];let t,hl;
+  if(g==='h'){t=G3WT;hl=iqFront(i)?G3LH:G3WH}
+  else{t=g3Thick(o,g,door,wide);let top=1e9;for(const q of Q)top=Math.min(top,q.c[1]);hl=Math.max(.1,(isoY((x+.5)*TS,(z+.5)*TS)-lv*IQL-(A.py+top)-IQH/2*t)/IQL)}/* 高さ：絵のいちばん上から（まん中の柱がいちばん高いとして。高めにとる） */
+  const h=t/2,y1=y0+hl*R3D.HSTEP;
+  if(m&3||!(m&12))R.push([m&1?0:.5-h,.5-h,wide?2:m&2?1:.5+h,.5+h]);if(m&12)R.push([.5-h,m&4?0:.5-h,.5+h,m&8?1:.5+h]);
+  const V=(X,Y,Z)=>[X,Y,Z,isoX(X*TS,Z*TS)-A.px,isoY(X*TS,Z*TS)-Y/R3D.HSTEP*IQL-A.py],F=[];
+  for(const r of R){const a=x+r[0],b=z+r[1],c=x+r[2],d=z+r[3];
+    F.push([V(a,y1,b),V(c,y1,b),V(c,y1,d),V(a,y1,d)],[V(a,y1,d),V(c,y1,d),V(c,y0,d),V(a,y0,d)],[V(c,y1,d),V(c,y1,b),V(c,y0,b),V(c,y0,d)])}
+  return F}
 function g3Back(){const r=G3X.dr;g3Mode(Math.min(G3DMAX,ctx.canvas.width/r[2]),r[0],r[1],0,0)}
 /* 物の描くわく（足もとからのゲームの点） */
 function g3Box(it,A){let b=it.box;if(b&&b.iso)return b;/* 足もとからのクォータービューの点で、じかにきめたわく（屋根の列） */if(!b&&it.own>=0){const o=S.obj[anc(it.own)];if(o&&BL[o])try{b=objBox(o,anc(it.own))}catch(e){b=null}}
