@@ -18,6 +18,7 @@ export class Terrain{
     if(first){this.dispose();this.mask=new THREE.DataTexture(new Uint8Array(MN*MASKR*MN*MASKR*4),MN*MASKR,MN*MASKR);this.mask.magFilter=this.mask.minFilter=THREE.LinearFilter;
       this.ftex=new THREE.DataTexture(new Uint8Array(m.W*m.H*4),m.W,m.H);this.ftex.magFilter=this.ftex.minFilter=THREE.NearestFilter;
       this.stex=new THREE.DataTexture(new Uint8Array(m.W*m.H*4),m.W,m.H);this.stex.magFilter=this.stex.minFilter=THREE.NearestFilter;
+      this.sktex=new THREE.DataTexture(new Uint8Array(MN*MN*4),MN,MN);this.sktex.magFilter=this.sktex.minFilter=THREE.LinearFilter;/* 雲の海のマス（風。マスごと。マップの外も雲の海） */
       this.gmat=this.groundMat(m.stage);this.buildWater(m.stage)}
     if(m.fart){if(!this.atex||this.atex.image!==m.fart){if(this.atex)this.atex.dispose();const t=new THREE.CanvasTexture(m.fart);t.magFilter=THREE.NearestFilter;t.minFilter=THREE.LinearFilter;t.generateMipmaps=false;t.colorSpace=THREE.NoColorSpace;this.atex=t}else this.atex.needsUpdate=true;this.U.uFA.value=this.atex}
     this.update(0,0,m.W-1,m.H-1)}
@@ -46,6 +47,7 @@ export class Terrain{
     for(let j=mz0;j<=mz1;j++)for(let i=mx0;i<=mx1;i++){const px=(i+.5)/MASKR-BORDER,pz=(j+.5)/MASKR-BORDER,x=Math.floor(px),z=Math.floor(pz),k=this.kindAt(x,z),o=(j*WM+i)*4;
       d[o]=Math.round(255*this.pmAt(px,pz));d[o+1]=Math.round(255*this.pmAt(px,pz,1));d[o+2]=!this.inMap(x,z)||k===K.BARE||k===K.FORD?255:0;d[o+3]=k===K.FORD?255:0}
     this.mask.needsUpdate=true;
+    if(M.stage===4){const sd=this.sktex.image.data;for(let j=0;j<MN;j++)for(let i=0;i<MN;i++){const x=i-BORDER,z=j-BORDER;sd[(j*MN+i)*4]=!this.inMap(x,z)||(M.sky&&M.sky[z*M.W+x])?255:0}this.sktex.needsUpdate=true}
     const f=this.ftex.image.data;for(let z=Math.max(0,z0-1);z<=Math.min(M.H-1,z1+1);z++)for(let x=Math.max(0,x0-1);x<=Math.min(M.W-1,x1+1);x++){const j=z*M.W+x,k=M.kind[j],o=j*4;
       f[o]=M.fcol[j*3];f[o+1]=M.fcol[j*3+1];f[o+2]=M.fcol[j*3+2];f[o+3]=k===K.FLOOR?255:k===K.PATH?128:0;
       const sl=M.fslot?M.fslot[j]:-1,a=this.stex.image.data;a[o]=sl<0?0:sl&255;a[o+1]=sl<0?0:sl>>8;a[o+2]=sl<0?0:255;a[o+3]=255}
@@ -119,16 +121,16 @@ export class Terrain{
     m.customProgramCacheKey=()=>'ground'+stage+'|'+MN;return m;
   }
   buildWater(stage){
-    const M=this.M,MN=this.MN,cloud=stage===4;   /* 風のステージの水（雲の海）は、白い雲の色。雨の輪・波うち際はなし */
-    const sh=cloud?'#f4f8fb':WATER.shallow,dp=cloud?'#c9dbe8':WATER.deep;
+    const M=this.M,MN=this.MN,cloud=stage===4;   /* 風のステージの雲の海（uSky のマス）は、白い雲の色。雨の輪・波うち際はなし。池・川は、ほかのステージと同じ水 */
+    const sh=WATER.shallow,dp=WATER.deep,shc='#f4f8fb',dpc='#c9dbe8';
     const wg=new THREE.PlaneGeometry(M.W+2*BORDER,M.H+2*BORDER,(M.W+2*BORDER),(M.H+2*BORDER));wg.rotateX(-Math.PI/2);wg.translate(M.W/2,-.16,M.H/2);
     /* glsl-studies（tools/glsl-studies・MIT）からかりた所：
        雨の輪（liquids 14「Rain rings on a pond」）：ます目ごとに、しずくが落ちた所から波のつぶがひろがり、水面のかたむきをかえる。小さくて見えないときは消す。
        波うち際（liquids 08「Shoreline swash and retreat」）：岸からの近さ（水のしるし w）で、波がよせては引き、ふちのあわ・あわの帯・引いたあとにのこるあわ。
        水にうつる雲（volumes 01）・オーロラ（volumes 13）は mats.js の SKYFX・AURFX */
-    const wm=new THREE.ShaderMaterial({transparent:true,fog:true,uniforms:nightU({uMask:{value:this.mask},uTime:U.time,uSunW:U.sunW,uSkyL:U.skyL,uSkyT:U.skyT,uRain:U.rain,...THREE.UniformsLib.fog}),
+    const wm=new THREE.ShaderMaterial({transparent:true,fog:true,uniforms:nightU({uMask:{value:this.mask},uSky:{value:this.sktex},uTime:U.time,uSunW:U.sunW,uSkyL:U.skyL,uSkyT:U.skyT,uRain:U.rain,...THREE.UniformsLib.fog}),
       vertexShader:`uniform float uTime;varying vec3 vW;\n#include <fog_pars_vertex>\nvoid main(){vec3 transformed=position;vW=(modelMatrix*vec4(position,1.)).xyz;${PROJ_VS}\n#include <fog_vertex>\n}`,
-      fragmentShader:`uniform sampler2D uMask;uniform float uTime,uRain;uniform vec3 uSunW,uSkyL,uSkyT;varying vec3 vW;\n#include <fog_pars_fragment>\n${NOISE}${NIGHT_U}${SKYFX}
+      fragmentShader:`uniform sampler2D uMask,uSky;uniform float uTime,uRain;uniform vec3 uSunW,uSkyL,uSkyT;varying vec3 vW;\n#include <fog_pars_fragment>\n${NOISE}${NIGHT_U}${SKYFX}
         float wv(vec2 p){return fbm(p*1.6+vec2(uTime*.15,uTime*.1))+.5*fbm(p*3.1-vec2(uTime*.12,0.));}
         vec2 rainSl(vec2 p){vec2 q=p*${RAIN.cell},sl=vec2(0.);float fp=max(length(dFdx(q)),length(dFdy(q)));
           for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){vec2 id=floor(q)+vec2(i,j);float tk=${RAIN.rate}*uRain*uTime+hs(id+9.7);vec2 ev=id+floor(tk)*13.37;float t=fract(tk);
@@ -136,13 +138,13 @@ export class Terrain{
             sl+=dl/max(r,.001)*(.15*lf*pk*cos(ph)+.33*exp(-pow((r-.062*t/.13)/.035,2.))*exp(-21.*t));}
           return sl*exp(-pow(fp*36.,2.));}
         float bw(vec2 p){vec2 c=floor(p),f=fract(p);float d1=5.,d2=5.;for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){vec2 id=vec2(float(i),float(j)),q=id+.13+.74*vec2(hs(c+id),hs(c+id+19.))-f;float d=dot(q,q);if(d<d1){d2=d1;d1=d;}else d2=min(d2,d);}return sqrt(d2)-sqrt(d1);}
-        void main(){vec2 p=vW.xz;float w=texture2D(uMask,(p+${BORDER}.)/${MN}.+(vec2(fbm(p*1.3),fbm(p*1.3+9.))-.5)*.012).g;if(w<.42)discard;
+        void main(){vec2 p=vW.xz;float w=texture2D(uMask,(p+${BORDER}.)/${MN}.+(vec2(fbm(p*1.3),fbm(p*1.3+9.))-.5)*.012).g;if(w<.42)discard;float sk=${cloud?`smoothstep(.4,.6,texture2D(uSky,(p+${BORDER}.)/${MN}.).r)`:'0.'};
           float e=.04,h0=wv(p);vec3 N=normalize(vec3((h0-wv(p+vec2(e,0.)))*.7,1.,(h0-wv(p+vec2(0.,e)))*.7));
-          ${cloud?'':`if(uRain>0.){vec2 rs=rainSl(p)*${RAIN.k}*min(uRain,1.);N=normalize(N+vec3(-rs.x,0.,-rs.y));}`}
+          ${`if(uRain>0.&&sk<.5){vec2 rs=rainSl(p)*${RAIN.k}*min(uRain,1.);N=normalize(N+vec3(-rs.x,0.,-rs.y));}`}
           vec3 V=normalize(cameraPosition-vW),Rf=reflect(-V,N);float fr=.03+.97*pow(1.-max(dot(N,V),0.),5.),ry=max(Rf.y,.08);
           float dp=smoothstep(.46,.98,w+(fbm(p*.9)-.5)*.12);
           vec3 sky=skCloud(mix(lin(uSkyL),lin(uSkyT),smoothstep(0.,.6,Rf.y)),p+Rf.xz/ry*${CLOUD.h}.,Rf);   /* うつる雲は、地面に雲のかげをおとす雲と同じ（高さ CLOUD.h） */
-          vec3 body=mix(lin(${C3(sh)}),lin(${C3(dp)}),dp)*lin(mix(uAmbC,uSunC,.6));
+          vec3 body=mix(mix(lin(${C3(sh)}),lin(${C3(dp)}),dp),mix(lin(${C3(shc)}),lin(${C3(dpc)}),dp),sk)*lin(mix(uAmbC,uSunC,.6));
           vec2 cw=p+(vec2(fbm(p*1.1+uTime*.06),fbm(p*1.1+7.-uTime*.05))-.5)*1.1;
           float c1=smoothstep(.3,0.,vor(cw*1.9+vec2(uTime*.04,uTime*.025))),c2=smoothstep(.3,0.,vor(cw*3.1-vec2(uTime*.03,0.)+3.));float ca=c1*c1*c2*2.2+.25*c1*c1;
           body+=vec3(.9,1.,.85)*${WATER.caus}*ca*(1.-dp*.75);
@@ -152,8 +154,8 @@ export class Terrain{
            c+=vec3(${RIPPLE.k})*smoothstep(.035,0.,abs(dd-rr))*(1.-ph)*smoothstep(0.,.08,ph)*step(.35,hs(ci+1.3));
            vec2 gi=floor(p*${GLINT.n}.);float tw=pow(.5+.5*sin(uTime*2.6+hs(gi)*6.283),12.);c+=vec3(1.,.97,.86)*${GLINT.k}*tw*step(.972,hs(gi+5.))*smoothstep(.3,0.,length(fract(p*${GLINT.n}.)-.5));}
           float a=max(mix(${WATER.alpha[0]},${WATER.alpha[1]},dp),fr);
-          ${cloud?`float foam=smoothstep(.5,.44,w+.03*sin(uTime*1.6+fbm(p*3.)*9.))*(.55+.45*fbm(p*7.+uTime*.2));c=mix(c,lin(vec3(.92,.98,1.)*uSunC),foam*.7);a=max(a,foam);`:
-          `if(w<${(.42+SWASH.reach+.2).toFixed(3)}){
+          if(sk>.5){float foam=smoothstep(.5,.44,w+.03*sin(uTime*1.6+fbm(p*3.)*9.))*(.55+.45*fbm(p*7.+uTime*.2));c=mix(c,lin(vec3(.92,.98,1.)*uSunC),foam*.7);a=max(a,foam);}else
+          ${`if(w<${(.42+SWASH.reach+.2).toFixed(3)}){
             float ph=${SWASH.speed}*uTime+.13*sin(2.6*(p.x+p.y))+2.*fbm(p*.35),ex=-.34*cos(ph)-.085*cos(2.*ph+.35);   /* 波のよせ（ex が大きいほど岸へ） */
             float d=(w-.42-${SWASH.reach}*(.5-ex/.84))/${SWASH.w}+.058*(fbm(p*vec2(3.,1.))-.5);   /* 波のふちからの近さ（+ が水のがわ） */
             vec2 fl=p*${SWASH.cell}.;fl+=.076*${SWASH.cell}.*vec2(fbm(p*3.+.27*uTime),fbm(p*2.-.22*uTime));
