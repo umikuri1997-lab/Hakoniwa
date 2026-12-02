@@ -23,10 +23,10 @@ export class Sprites{
       vertexShader:`attribute vec3 aAnc;attribute vec2 aOff;attribute vec3 aUvp;attribute vec4 aRc;attribute float aA,aLy;varying vec2 vUv;varying vec4 vRc;varying float vP,vA,vL;varying vec2 vAnc;
         void main(){vAnc=aAnc.xz;vec4 va=modelViewMatrix*vec4(aAnc,1.);vec2 o=aOff/${ISOPT.toFixed(4)};vec4 p=projectionMatrix*vec4(va.xy+vec2(o.x,-o.y),va.z,1.);
           float dz=(o.y<0.?-o.y*${TP.toFixed(5)}:o.y/${TP.toFixed(5)})+${DEPS}+aLy*${DLY};   /* 上は立てた面・下はねかせた面の奥行き。aLy：同じ物の中で、あとから重ねた絵（壁の窓など）ほど少し手前 */
-          vec4 d=projectionMatrix*vec4(va.xy,va.z+dz,1.);p.z=d.z/d.w*p.w;gl_Position=p;vUv=aUvp.xy;vRc=aRc;vP=aUvp.z;vA=abs(aA);vL=aA<0.?1.:0.;}`,   /* aA がマイナス：光る物 */
+          vec4 d=projectionMatrix*vec4(va.xy,va.z+dz,1.);p.z=d.z/d.w*p.w;gl_Position=p;vUv=aUvp.xy;vRc=aRc;vP=aUvp.z;vA=abs(aA);vL=aA<0.?1.:0.;}`,   /* aA がマイナス：光る物・大きさが2より上：3Dの面（faces） */
       fragmentShader:`uniform sampler2D uP0,uP1,uP2,uP3,uR;varying vec2 vUv;varying vec4 vRc;varying float vP,vA,vL;varying vec2 vAnc;
 ${NIGHT_U}
-        void main(){if(vUv.x<vRc.x||vUv.y<vRc.y||vUv.x>vRc.z||vUv.y>vRc.w)discard;/* 絵の四角の外（3Dの面にはる絵） */vec4 c=vP<.5?texture2D(uP0,vUv):vP<1.5?texture2D(uP1,vUv):vP<2.5?texture2D(uP2,vUv):vP<3.5?texture2D(uP3,vUv):texture2D(uR,vUv);c.a*=vA;if(c.a<.02)discard;
+        void main(){float fa=step(1.5,vA),al=vA-2.*fa;vec2 mg=fa*1.6/(vP<3.5?vec2(${PAGEW}.,${PAGEW}.):vec2(${RASTERW}.,${RASTERH}.)),hf=fa*.5/(vP<3.5?vec2(${PAGEW}.,${PAGEW}.):vec2(${RASTERW}.,${RASTERH}.));if(vUv.x<vRc.x-mg.x||vUv.y<vRc.y-mg.y||vUv.x>vRc.z+mg.x||vUv.y>vRc.w+mg.y)discard;/* 絵の四角の外（3Dの面にはる絵）。面は、はしの1ドットだけ外まで、はしの色でうめる（絵の場所は半ドットにまるめてあり、面のはしが1ドット切れて筋になる） */vec2 uv=clamp(vUv,vRc.xy+hf,vRc.zw-hf);vec4 c=vP<.5?texture2D(uP0,uv):vP<1.5?texture2D(uP1,uv):vP<2.5?texture2D(uP2,uv):vP<3.5?texture2D(uP3,uv):texture2D(uR,uv);if(fa>.5){if(c.a<.3)discard;c.a=1.;}/* 3Dの面：ふちのうすいドットは、うすくしない（となりの面とのさかいが、すけて筋になる） */c.a*=al;if(c.a<.02)discard;
           if(vL<.5)c.rgb=tnDark(c.rgb*pow(mix(uAmbC,uSunC,.6),vec3(2.2)),vAnc);gl_FragColor=c;
           #include <colorspace_fragment>
         }`})}
@@ -46,7 +46,7 @@ ${NIGHT_U}
     const g=this.mesh.geometry,A=g.getAttribute('aAnc').array,O=g.getAttribute('aOff').array,UV=g.getAttribute('aUvp').array,AL=g.getAttribute('aA').array,LY=g.getAttribute('aLy').array,RC=g.getAttribute('aRc').array;let k=0,rc=[0,0,1,1];
     const put=(q,V,p)=>{for(let c=0;c<4;c++){const i=k*4+c,v=V[c];A[i*3]=q.a[0];A[i*3+1]=q.a[1];A[i*3+2]=q.a[2];O[i*2]=v[0];O[i*2+1]=v[1];UV[i*3]=v[2];UV[i*3+1]=v[3];UV[i*3+2]=p;AL[i]=q.lit?-Math.max(q.al,1e-3):q.al;LY[i]=q.ly||0;RC.set(rc,i*4)}k++};
     /* 3Dの面（q.faces。家の壁など）：点は3Dの場所そのまま（足もとからのずれなし）。絵の場所は、面の点の「絵の点」から */
-    const putF=(q,f,p,u0,v0,u1,v1)=>{const C=q.c,w=C[4]-C[0],h=C[5]-C[1];for(let c=0;c<4;c++){const i=k*4+c,v=f[c];A[i*3]=v[0];A[i*3+1]=v[1];A[i*3+2]=v[2];O[i*2]=O[i*2+1]=0;UV[i*3]=u0+(v[3]-C[0])/w*(u1-u0);UV[i*3+1]=v0+(v[4]-C[1])/h*(v1-v0);UV[i*3+2]=p;AL[i]=q.lit?-Math.max(q.al,1e-3):q.al;LY[i]=q.ly||0;RC.set(rc,i*4)}k++};
+    const putF=(q,f,p,u0,v0,u1,v1)=>{const C=q.c,w=C[4]-C[0],h=C[5]-C[1];for(let c=0;c<4;c++){const i=k*4+c,v=f[c];A[i*3]=v[0];A[i*3+1]=v[1];A[i*3+2]=v[2];O[i*2]=O[i*2+1]=0;UV[i*3]=u0+(v[3]-C[0])/w*(u1-u0);UV[i*3+1]=v0+(v[4]-C[1])/h*(v1-v0);UV[i*3+2]=p;AL[i]=(q.lit?-1:1)*(Math.max(q.al,1e-3)+2);LY[i]=q.ly||0;RC.set(rc,i*4)}k++};
     const mix=(a,b,t)=>a.map((x,i)=>x+(b[i]-x)*t);
     for(const q of Q){let u0,v0,u1,v1,p;
       if(q.raster){p=4;u0=(q.raster.x+q.sx)/RASTERW;u1=(q.raster.x+q.sx+q.sw)/RASTERW;v0=1-(q.raster.y+q.sy)/RASTERH;v1=1-(q.raster.y+q.sy+q.sh)/RASTERH}
