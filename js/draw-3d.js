@@ -51,7 +51,7 @@ function g3Mode(k,ax,ay,ox,oy){if(G3X.z0==null){G3X.z0=cam.z;G3X.dpr0=dpr;G3X.cx
 function g3Normal(){if(G3X.z0!=null){cam.z=G3X.z0;dpr=G3X.dpr0;G3X.z0=null}G3.O=null}
 /* ---- 1コマのはじめ：カメラ・地形・地面の絵をはじめる ---- */
 function g3Begin(){G3.on=g3Ready()&&!(typeof caveOn==='function'&&caveOn());if(window.R3D&&R3D.ok)R3D.show(G3.on);if(!G3.on)return false;g3Hook();g3View();g3World();
-  G3X.q=[];G3X.sp=[];G3X.used=false;G3X.rx=G3X.ry=G3X.rh=0;if(!G3X.ras_pg)G3X.ras_pg=R3D.raster();
+  G3X.q=[];G3X.cs=cam.x+','+cam.y+','+cam.z;G3X.sp=[];G3X.used=false;G3X.rx=G3X.ry=G3X.rh=0;if(!G3X.ras_pg)G3X.ras_pg=R3D.raster();
   /* 地面の絵：画面に見える地面の、クォータービューの点の四角 */
   const P=[[0,0],[VW,0],[0,VH],[VW,VH]].map(([a,b])=>R3D.plane(a,b)),I=[];for(const p of P)for(const lv of[0,HMAX]){const wx=p.x*TS,wy=p.z*TS;I.push([isoX(wx,wy),isoY(wx,wy)-lv*IQL])}
   const xs=I.map(q=>q[0]),ys=I.map(q=>q[1]),x0=Math.min(...xs)-16,x1=Math.max(...xs)+16,y0=Math.min(...ys)-16,y1=Math.max(...ys)+16,cw=ctx.canvas.width,ch=ctx.canvas.height;
@@ -90,7 +90,7 @@ function g3Cap(it,now){const A=it.A;
       G3X.rx+=w+1;G3X.rh=Math.max(G3X.rh,h)}}
   G3X.nolift=false;g3Back()}
 /* ---- しらべるのタップ：指の下にある物の板のうち、いちばん手前の物のマス（なければ -1）。板の絵のすきとおった所は、あたらない。つながる物（壁など faces）は、地面のマスでえらぶ ---- */
-function g3PickObj(sx,sy){if(!G3.on||!G3X.q)return -1;let best=-1,bz=Infinity;const k=G3X.pk||(G3X.pk=document.createElement('canvas'));if(k.width!==1){k.width=k.height=1}const g=k.getContext('2d',{willReadFrequently:true});
+function g3PickObj(sx,sy){if(!G3.on||!G3X.q||G3X.cs!==cam.x+','+cam.y+','+cam.z)return -1;/* 板の一覧は、さいごに描いたコマの物。カメラがそのあと動いていたら、使わない */let best=-1,bz=Infinity;const k=G3X.pk||(G3X.pk=document.createElement('canvas'));if(k.width!==1){k.width=k.height=1}const g=k.getContext('2d',{willReadFrequently:true});
   for(const q of G3X.q){if(!(q.own>=0)||q.faces||!q.a)continue;const P=R3D.project(q.a[0],q.a[1],q.a[2]);if(!(P.s>0)||P.z>=bz)continue;const C=q.c,x0=P.x+C[0]*P.s,y0=P.y+C[1]*P.s,x1=P.x+C[4]*P.s,y1=P.y+C[5]*P.s;
     if(!(x1>x0&&y1>y0)||sx<x0||sx>=x1||sy<y0||sy>=y1)continue;const src=q.raster?G3X.ras_pg.c:q.src,ox=q.raster?q.raster.x:0,oy=q.raster?q.raster.y:0;if(!src)continue;
     try{g.clearRect(0,0,1,1);g.drawImage(src,ox+q.sx+Math.floor((sx-x0)/(x1-x0)*q.sw),oy+q.sy+Math.floor((sy-y0)/(y1-y0)*q.sh),1,1,0,0,1,1);if(g.getImageData(0,0,1,1).data[3]<40)continue}catch(e){continue}
