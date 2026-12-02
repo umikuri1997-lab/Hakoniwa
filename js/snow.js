@@ -119,7 +119,7 @@ function snowCapOf(src,id){if(src._snowc!==undefined)return src._snowc;const im=
         for(let k=0;k<dep;k++){const yy=s+k*Q;if(!op(x,yy))break;if(seen.has(yy*w+x))continue;const b=br(x,yy);if(b<cut)continue;seen.add(yy*w+x);
           C.push({x,y:yy,b,r:SNOWCAPW[0]*k/dep+SNOWCAPW[1]*(1-(b-lo)/(hi-lo))+SNOWCAPW[2]*hash(x*13+yy*7+w*3)})}}}
     if(!C.length){src._snowc=null;return null}C.sort((a,b)=>a.r-b.r);const n1=Math.round(C.length*SNOWCAPRK[0]),n2=Math.round(C.length*SNOWCAPRK[1]),S3=[];
-    for(let s=0;s<3;s++){const c=document.createElement('canvas');c.width=w;c.height=h;S3.push(c)}
+    for(let s=0;s<3;s++){const c=document.createElement('canvas');c.width=w;c.height=h;c._chip=1;c.ok=1;/* 3D：チップの絵と同じあつかい（絵のページに入れる。つけないと、雪の日は木も岩もぜんぶ毎コマ描くページ行きになり、あふれて物が消える） */S3.push(c)}
     C.forEach((p,n)=>{const s=n<n1?0:n<n2?1:2,tn=Math.max(0,Math.min(4,Math.floor((p.b-lo)/(hi-lo)*5)));for(let k=s;k<3;k++){const q=S3[k].getContext('2d');q.fillStyle=SNOWC[tn];q.fillRect(p.x,p.y,Q,Q)}});
     src._snowc=S3}catch(e){src._snowc=null}return src._snowc}
 
