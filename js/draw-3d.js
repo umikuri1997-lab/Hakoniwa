@@ -91,7 +91,7 @@ function g3Cap(it,now){const A=it.A;
   G3X.nolift=false;g3Back()}
 function g3Back(){const r=G3X.dr;g3Mode(Math.min(G3DMAX,ctx.canvas.width/r[2]),r[0],r[1],0,0)}
 /* 物の描くわく（足もとからのゲームの点） */
-function g3Box(it,A){let b=it.box;if(!b&&it.own>=0){const o=S.obj[anc(it.own)];if(o&&BL[o])try{b=objBox(o,anc(it.own))}catch(e){b=null}}
+function g3Box(it,A){let b=it.box;if(b&&b.iso)return b;/* 足もとからのクォータービューの点で、じかにきめたわく（屋根の列） */if(!b&&it.own>=0){const o=S.obj[anc(it.own)];if(o&&BL[o])try{b=objBox(o,anc(it.own))}catch(e){b=null}}
   if(!b)return G3DEF;const m=8;return[(b[0]-A.fx)*IQSX-m,(b[1]-A.fy)*IQSY-m-24,(b[2]-A.fx)*IQSX+m,(b[3]-A.fy)*IQSY+m]}
 /* ---- せいれい（3D） ---- */
 const G3ELS=new Set(['earth','water','fire','wind','wood']);
@@ -99,7 +99,7 @@ function g3Spirit(r,now){if(r.hidden&&!(typeof peekH==='function'&&peekH(r)))ret
   const dx=r.x-v.x,dy=r.y-v.y,dd=Math.hypot(dx,dy),walking=dd>.002;if(walking)v.yaw=Math.atan2(dx,dy);else{const fc=v.fc,sv=SPV.get(r),back=fc?fc.back:sv&&sv.back,turn=fc?fc.turn:(sv&&sv.turn)||0,sg=fc?fc.f:r.face,face=fc&&fc.bedR!=null?fc.bedR*Math.PI/2/* ベッド：あおむけ。頭はまくらのほう＝顔の向きの反対（頭 北・西・南・東 → 顔 南・東・北・西） */:back?Math.PI*1.25:Math.PI/4+(sg<0?.5:-.5)*turn;let da=face-v.yaw;da=Math.atan2(Math.sin(da),Math.cos(da));v.yaw+=da*.15}/* 止まっているときの向き：前のコマに drawSpirit がわたした向き（g3Pose） */
   v.x=r.x;v.y=r.y;const z=uLift(r),gy=R3D.groundH(r.x,r.y),y=z>0?Math.max(gy,z/LIFT*R3D.HSTEP):gy;
   const e={el:G3ELS.has(r.elem)?r.elem:'earth',x:r.x,y,z:r.y,gy,yaw:v.yaw,mo:'stand',ph:(now/2000)%1,v,r};/* 動き（mo・ph）は g3SpiritOver の drawSpirit が g3Pose で書く。よばれないときは立ち姿 */
-  G3X.sp.push(r);r._g3={x:r.x,y,z:r.y,gy,e};G3X.spl=G3X.spl||[];G3X.spl.push(e)}
+  G3X.sp.push(r);Object.defineProperty(r,'_g3',{value:{x:r.x,y,z:r.y,gy,e},enumerable:false,writable:true,configurable:true});/* セーブに入れない（e.r が自分をさすので、入るとセーブが作れない） */G3X.spl=G3X.spl||[];G3X.spl.push(e)}
 /* drawSpirit（G3.sp のとき）から：2Dと同じ動きの名前（spMotion）と動きの中の場所（spmPh）、向きを、3Dの姿勢にわたす。首だけ先に向ける歩き（walk_h…）は、3Dでは体をまわすので、ふつうの動き */
 function g3Pose(el,f,o,x,y){const e=G3X.cur;if(!e)return;const nm=spMotion(o,o.anim||'').replace(/_h[pn]\d+$/,''),m=typeof SPM!=='undefined'&&SPM[nm];e.mo=nm;e.ph=m?spmPh(m,nm,o,o.t||0):0;g3Face(e,o);g3Fx(e,nm,o);e.ox=x==null?0:x-e.x*TS;e.oy=x==null?0:y-9-e.z*TS;/* 2Dの置き場所（ベッド・いす・ベンチ・遊具・作業台などで、足もとの点からずれる分。ゲームの点） */e.v.fc={back:!!o.back,turn:o.turn||0,f,bedR:o.bed?o.bedR:null};e.bed=!!o.bed}
 /* 道具の先の水・水浴びのしぶき・つりの糸とうきと波（js/3d/fx.js）：どの動きで、どこへ出すか（2Dの spmDraw と同じ。つりの水は、見る水のマス） */
