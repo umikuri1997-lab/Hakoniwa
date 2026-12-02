@@ -154,7 +154,7 @@ const CRITD={fly:'花から花へ、ひらひらとぶ虫。',mitsubachi:'花の
 const CRITV={bird:'cv_bird',risu:'cv_risu',nezumi:'cv_nezumi',usagi:'cv_usagi',harinezumi:'cv_hari',mogura:'cv_mogura',frog:'cv_frog',mitsubachi:'cv_bee',fly:'cv_chou',tentoumushi:'cv_bug',tonbo:'cv_tonbo',hotaru:'cv_hotaru',katatsumuri:'cv_snail'};/* タップしたときの鳴き声（本物の録音） */
 const CRITPK=1.2;/* 反応の見た目の長さ（秒、実時間） */
 /* タップした所（マス）にいる生き物。絵の足もとから上へ。いちばん近い物と、そのきょり */
-function critTap(px,py){let best=null,bd=1e9;for(const c of CRIT){if(c.dead||c.go||c.fade!=null)continue;const L=(typeof uLift==='function'?uLift(c):0)/TS,cy=c.y-(c.z||0)/TS-L,dx=px-c.x,dy=py-cy;
+function critTap(px,py){let best=null,bd=1e9;for(const c of CRIT){if(c.dead||c.go||c.fade!=null)continue;const L=G3.on?0:(typeof uLift==='function'?uLift(c):0)/TS/* 3Dのタップの場所（tapAt）は、もう段差の高さをふくむ */,cy=c.y-(c.z||0)/TS-L,dx=px-c.x,dy=py-cy;
     if(Math.abs(dx)>.5||dy>.3||dy<-.7)continue;const d=Math.hypot(dx,dy+.2);if(d<bd){bd=d;best=c}}return best?{c:best,d:bd}:null}
 function critPoke(c,px,py){const K=CK[c.k],now=performance.now();if(c.pk&&now-c.pk<CRITPK*1000*.6)return;c.pk=now;
   if(!c.rec){c.rec=1;const R=S.critRec||(S.critRec={});R[c.k]=(R[c.k]||0)+1}

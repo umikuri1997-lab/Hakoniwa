@@ -53,13 +53,13 @@ function g3Normal(){if(G3X.z0!=null){cam.z=G3X.z0;dpr=G3X.dpr0;G3X.z0=null}G3.O=
 function g3Begin(){G3.on=g3Ready()&&!(typeof caveOn==='function'&&caveOn());if(window.R3D&&R3D.ok)R3D.show(G3.on);if(!G3.on)return false;g3Hook();g3View();g3World();
   G3X.q=[];G3X.sp=[];G3X.used=false;G3X.rx=G3X.ry=G3X.rh=0;if(!G3X.ras_pg)G3X.ras_pg=R3D.raster();
   /* 地面の絵：画面に見える地面の、クォータービューの点の四角 */
-  const P=[[0,0],[VW,0],[0,VH],[VW,VH]].map(([a,b])=>R3D.plane(a,b)),I=[];for(const p of P)for(const lv of[0,HMAX]){const wx=p.x*TS,wy=p.y*TS;I.push([isoX(wx,wy),isoY(wx,wy)-lv*IQL])}
+  const P=[[0,0],[VW,0],[0,VH],[VW,VH]].map(([a,b])=>R3D.plane(a,b)),I=[];for(const p of P)for(const lv of[0,HMAX]){const wx=p.x*TS,wy=p.z*TS;I.push([isoX(wx,wy),isoY(wx,wy)-lv*IQL])}
   const xs=I.map(q=>q[0]),ys=I.map(q=>q[1]),x0=Math.min(...xs)-16,x1=Math.max(...xs)+16,y0=Math.min(...ys)-16,y1=Math.max(...ys)+16,cw=ctx.canvas.width,ch=ctx.canvas.height;
   const kd=Math.min(G3DMAX,cw/(x1-x0),ch/(y1-y0));G3X.dr=[x0,y0,cw/kd,ch/kd];
   ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cw,ch);g3Mode(kd,x0,y0,0,0);return true}
 /* ---- 奥行きの順の物を描く（render の D）。地面にはる物は地面の絵に、立てる物は板に、せいれいは3Dに ---- */
 function g3Items(D,now){const kd=cam.z;
-  for(const it of D){if(it.t===-1)continue;/* 高い段のマス（地形は3D） */
+  for(const it of D){if(it.t===-1){if(it.crack)it.draw();/* こわすときのひびは、地面にはる絵に（上の面だけ） */continue}/* 高い段のマス（地形は3D） */
     if(it.sp){g3Spirit(it.sp,now);continue}
     if(!it.A&&it.t>0&&it.own>=0)it.A=objFoot(it.own%W,(it.own/W)|0,1,1,it.own);/* 壁・ドア・柵など（自分で描き方をきめる立つ物）は、そのマスに立てる */
     if(!it.A){groundTf(ctx,kd);it.draw();continue}/* 地面にはる物 */

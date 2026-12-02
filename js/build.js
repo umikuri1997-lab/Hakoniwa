@@ -319,7 +319,7 @@ function crackImg(st){const ch=(window.CHIPS||{})['bcrack#'+st],im=ch&&chipImgs(
 function drawPickCrack(now){const P=PICKH;if(!(P&&P.dig&&!P.done))return;const r=Math.min(.999,(now-P.t0-PICKTAP)/P.need),im=crackImg(Math.floor(r*CRACKN));if(!im)return;
   const lv=isoLv(P.j),h=hiAt(P.j),px=P.x*TS,py=P.y*TS;ctx.save();ctx.imageSmoothingEnabled=false;
   isoGroundLv(ctx,lv);ctx.drawImage(im,px,py,TS,TS);/* 上の面 */
-  if(h>0){const hv=(a,b)=>a<0||b<0||a>=W||b>=H?0:Math.max(0,hiAt(b*W+a)),ix=(P.x-P.y)*IQW/2,iy=(P.x+P.y)*IQH/2-h*IQL;
+  if(h>0&&!G3.on){/* 3Dは、上の面だけ（地面にはる絵は、上の面にしかうつらない） */const hv=(a,b)=>a<0||b<0||a>=W||b>=H?0:Math.max(0,hiAt(b*W+a)),ix=(P.x-P.y)*IQW/2,iy=(P.x+P.y)*IQH/2-h*IQL;
     for(const side of[0,1]){if((side?hv(P.x+1,P.y):hv(P.x,P.y+1))>=h)continue;isoScreenTf(ctx);/* 手前が低いときだけ、見えている左右の面にも */
       if(side)ctx.transform(IQW/2/64,-IQH/2/64,0,IQL/64,ix,iy+IQH);else ctx.transform(IQW/2/64,IQH/2/64,0,IQL/64,ix-IQW/2,iy+IQH/2);ctx.drawImage(im,0,0)}}
   ctx.restore()}
