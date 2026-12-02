@@ -67,7 +67,7 @@ const assert=require('node:assert/strict');
   const n1=await J(`(()=>{stepWorld(2);return{eve:S.ts.ok.eve,g:S.res.filter(r=>r.tsNight).map(r=>r.name).sort(),hid:S.res.filter(r=>r.tsNight&&r.hidden).length}})()`);
   console.log(JSON.stringify(n1));assert.equal(n1.eve,1);assert.deepEqual(n1.g,['イブキ','トト']);assert.equal(n1.hid,0);
   /* 22時：ツチノオオカゲが来る（登場）→ イブキ「地われから」 */
-  await run(`(()=>{S.t=(S.hold||0)+(dayNo()-1)*1440+22*60+5;tsTick()})()`);await page.waitForTimeout(6200);
+  await run(`(()=>{document.querySelectorAll('.idea-reveal,.pxpopw').forEach(e=>e.remove());GIFT_ACTIVE=false;S.t=(S.hold||0)+(dayNo()-1)*1440+22*60+5;tsTick()})()`);await page.waitForTimeout(6200);
   await run(`(()=>{camAnim=null;BOSSHOLD=0})()`);await talk();
   const n2=await J(`(()=>{const e=tsOokE(),t=S.res.find(r=>r.name===TOTO),d0=Math.hypot(e.x-t.x,e.y-t.y);glHit(Math.floor(e.x),Math.floor(e.y),0,e);const hit=S.ts.ok.hit,hp=e.hp===e.max;e.stun=0;e.x=t.x+1.2;e.y=t.y;updEnemy(e,1);return{d0,hit,hp,met:e.met,flee:e.flee}})()`);
   console.log(JSON.stringify(n2));assert.ok(n2.d0>=8);assert.equal(n2.hit,1);assert.ok(n2.hp,'体力はへらない');assert.equal(n2.met,1);assert.ok(!n2.flee,'会話の前には、にげない');
