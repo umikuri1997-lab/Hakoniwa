@@ -7,7 +7,7 @@ const assert=require('node:assert/strict');
   await run(`(()=>{const hx=CX+3,hy=CY+2;window.__H={hx,hy};for(let y=hy-1;y<hy+9;y++)for(let x=hx-1;x<hx+10;x++){const j=y*W+x;S.obj[j]='';S.floor[j]='';delete S.dyn[j];S.ground[j]=0;if(S.mz.cn)delete S.mz.cn[j]}
     for(let y=hy;y<hy+7;y++)for(let x=hx;x<hx+9;x++){const j=y*W+x;if(y===hy||y===hy+6||x===hx||x===hx+8)S.obj[j]='hwall'}S.obj[(hy+6)*W+hx+4]='door';
     const I=(x,y)=>(hy+y)*W+hx+x;S.obj[I(3,2)]='table';S.obj[I(2,2)]='chair';S.obj[I(4,2)]='chair';S.obj[I(6,1)]='oven';
-    const d=(hy+8)*W+hx+4;S.obj[d]='dock';window.__D=d;S.obj[(hy+8)*W+hx+7]='crate';recount()})()`);
+    const d=(hy+8)*W+hx+4;S.obj[d]='dock';window.__D=d;S.obj[(hy+7)*W+hx+5]='crate';/* 箱は、ドアのすぐ外（遠いと、せいれい1人では、2人めのお客さんが待つ時間 SHOP.wait にまにあわない） */recount()})()`);
   assert.equal(await J(`shopOf()`),null,'no shop without the sign');
   await run(`S.obj[(__H.hy+1)*W+__H.hx+1]='shopsign';S.obj[(__H.hy+1)*W+__H.hx+2]='candle';recount()`);
   const a=await J(`(()=>{const s=shopOf();return s&&{seats:s.seats.length,fun:s.fun,stars:s.stars}})()`);
@@ -20,7 +20,7 @@ const assert=require('node:assert/strict');
   assert.deepEqual(u,{a:[1,1],b:2,c:4,st:2,menu:['soup']});
   console.log('Shop: cooking skill rises every 10 dishes and sets the dish stars');
   /* お客さん：11時に舟で来て、すわって、料理を待つ。せいれいが箱から運ぶと、食べて、かいがらをはらう（★2＝5） */
-  await run(`(()=>{S.cookKn={'imo+tomato@oven':'soup'};boxIn(${'__D'}+3,'f:soup',5);while(hour()<11)S.t+=1;S.mz.wv=null;S.mz.shell=0;S.mz.served=0;const r=S.res[0];r.x=__D%W+.5;r.y=((__D/W)|0)-1+.5;r.hunger=500;r.energy=100;r.fun=100;r.act=null;r.path=[]})()`);
+  await run(`(()=>{S.cookKn={'imo+tomato@oven':'soup'};boxIn(${'__D'}-W+1,'f:soup',5);while(hour()<11)S.t+=1;S.mz.wv=null;S.mz.shell=0;S.mz.served=0;const r=S.res[0];r.x=__D%W+.5;r.y=((__D/W)|0)-1+.5;r.hunger=500;r.energy=100;r.fun=100;r.act=null;r.path=[]})()`);
   await run(`shopTick(.1)`);
   const c0=await J(`{n:SHOPC.cust.length,want:SHOPC.cust.map(c=>c.want)}`);
   assert.equal(c0.n,2,'customers are capped by the seats');assert.deepEqual(c0.want,['soup','soup']);
