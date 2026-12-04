@@ -30,11 +30,17 @@ function g3Ready(){return !!(window.R3D&&R3D.ok)}
 /* 3Dのカメラを、いまの cam にあわせる（G3.O のあいだは、本当の拡大で） */
 function g3View(){if(!g3Ready())return;const z=G3X.z0!=null?G3X.z0:cam.z,cx=G3X.z0!=null?G3X.cx:camCX(),cy=G3X.z0!=null?G3X.cy:camCY();const key=cx+','+cy+','+z+','+VW+','+VH;if(key===G3X.vk)return;G3X.vk=key;R3D.view(cx/TS,cy/TS,z,VW,VH)}/* かわったときだけ */
 /* 足もと A（objFoot・ptFoot）の3Dの点（マス） */
-function g3Anc(A,lv){let X,Z,L;if(A.lv!=null){L=A.lv;const w=isoInv(A.px,A.py+L*IQL);X=w.x/TS;Z=w.y/TS}else{X=A.fx/TS;Z=A.fy/TS;L=lv!=null?lv:Math.max(0,hiAt(clamp(Math.floor(Z),0,H-1)*W+clamp(Math.floor(X),0,W-1)))}
-  let h=L*R3D.HSTEP;const tx=Math.floor(X),tz=Math.floor(Z);if(tx>=0&&tz>=0&&tx<W&&tz<H&&Math.max(0,hiAt(tz*W+tx))===L)h=R3D.groundH(X,Z);return[X,h,Z]}
+function g3Anc(A,lv){let X,Z,L;if(A.lv!=null){L=A.lv;const w=isoInv(A.px,A.py+L*IQL);X=w.x/TS;Z=w.y/TS}else{X=A.fx/TS;Z=A.fy/TS;L=lv!=null?lv:g3Cave()?g3Lv(Math.floor(X),Math.floor(Z))||0:Math.max(0,hiAt(clamp(Math.floor(Z),0,H-1)*W+clamp(Math.floor(X),0,W-1)))}
+  let h=L*R3D.HSTEP;if(g3Lv(Math.floor(X),Math.floor(Z))===L)h=R3D.groundH(X,Z);return[X,h,Z]}
+/* 洞窟にいるか（洞窟も3D。iso-cave.js の caveRender） */
+function g3Cave(){return typeof caveOn==='function'&&caveOn()&&typeof CV!=='undefined'&&!!CV}
+/* せかいのマス (x,z) の段の高さ（地図の外は null）：村は hiAt（0より下はない）、洞窟は cvqH（岩は高く・大穴は低い） */
+function g3Lv(x,z){if(g3Cave()){const y=z-CVOY;return cvqIn(x,y)?cvqH(x,y):null}return x>=0&&z>=0&&x<W&&z<H?Math.max(0,hiAt(z*W+x)):null}
+/* 段の高さの、いちばん低い所と高い所 */
+function g3LvR(){if(g3Cave()){cvqLv(0);return[-CVQAB,(CV.top-(CV.lv0||0))+CVQL]}return[0,HMAX]}
 function g3AncS(A,lv){g3View();const a=g3Anc(A,lv);return R3D.project(a[0],a[1],a[2])}
 /* クォータービューのゲームの点 (px,py) に見えていた地面の点を、3Dで写した所（上にかさねる物） */
-function g3IsoS(px,py){g3View();let w=isoInv(px,py),L=0;for(let lv=HMAX;lv>=1;lv--){const q=isoInv(px,py+lv*IQL),tx=Math.floor(q.x/TS),ty=Math.floor(q.y/TS);if(tx>=0&&ty>=0&&tx<W&&ty<H&&hiAt(ty*W+tx)===lv){w=q;L=lv;break}}
+function g3IsoS(px,py){g3View();let w=isoInv(px,py),L=0;const R=g3LvR();for(let lv=R[1];lv>=R[0];lv--){if(!lv&&!g3Cave())break;const q=isoInv(px,py+lv*IQL);if(g3Lv(Math.floor(q.x/TS),Math.floor(q.y/TS))===lv){w=q;L=lv;break}}/* 高い段から（洞窟は、大穴の底まで） */
   return R3D.project(w.x/TS,L*R3D.HSTEP,w.y/TS)}
 /* ctx の描く所をうけとめる（はじめに1回） */
 function g3Hook(){if(C0.drawImage)return;for(const n of['drawImage','fill','fillRect','stroke','strokeRect','fillText','strokeText','putImageData','clip'])C0[n]=ctx[n];
@@ -50,15 +56,15 @@ function g3RecImg(c,a){const im=a[0];if(G3X.ras)return;
 function g3Mode(k,ax,ay,ox,oy){if(G3X.z0==null){G3X.z0=cam.z;G3X.dpr0=dpr;G3X.cx=camCX();G3X.cy=camCY()}dpr=1;cam.z=k;G3.O={ax,ay,ox,oy}}
 function g3Normal(){if(G3X.z0!=null){cam.z=G3X.z0;dpr=G3X.dpr0;G3X.z0=null}G3.O=null}
 /* ---- 1コマのはじめ：カメラ・地形・地面の絵をはじめる ---- */
-function g3Begin(){G3.on=g3Ready()&&!(typeof caveOn==='function'&&caveOn());if(window.R3D&&R3D.ok)R3D.show(G3.on);if(!G3.on)return false;g3Hook();g3View();g3World();
+function g3Begin(){G3.on=g3Ready();if(window.R3D&&R3D.ok)R3D.show(G3.on);if(!G3.on)return false;g3Hook();g3View();g3World();
   G3X.q=[];G3X.cs=cam.x+','+cam.y+','+cam.z;G3X.sp=[];G3X.gq=[];G3X.rq=[];G3X.gph=true;/* gph：地面の絵を描いているあいだ。gq：そのあいだに立てて描こうとした絵（isoStand・atPt）。g3Items で板にする */G3X.used=false;G3X.rx=G3X.ry=G3X.rh=0;if(!G3X.ras_pg)G3X.ras_pg=R3D.raster();
   /* 地面の絵：画面に見える地面の、クォータービューの点の四角 */
-  const P=[[0,0],[VW,0],[0,VH],[VW,VH]].map(([a,b])=>R3D.plane(a,b)),I=[];for(const p of P)for(const lv of[0,HMAX]){const wx=p.x*TS,wy=p.z*TS;I.push([isoX(wx,wy),isoY(wx,wy)-lv*IQL])}
+  const P=[[0,0],[VW,0],[0,VH],[VW,VH]].map(([a,b])=>R3D.plane(a,b)),I=[];for(const p of P)for(const lv of g3LvR()){const wx=p.x*TS,wy=p.z*TS;I.push([isoX(wx,wy),isoY(wx,wy)-lv*IQL])}
   const xs=I.map(q=>q[0]),ys=I.map(q=>q[1]),x0=Math.min(...xs)-16,x1=Math.max(...xs)+16,y0=Math.min(...ys)-16,y1=Math.max(...ys)+16,cw=ctx.canvas.width,ch=ctx.canvas.height;
   const kd=Math.min(G3DMAX,cw/(x1-x0),ch/(y1-y0));G3X.dr=[x0,y0,cw/kd,ch/kd];
   ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cw,ch);g3Mode(kd,x0,y0,0,0);return true}
 /* ---- 奥行きの順の物を描く（render の D）。地面にはる物は地面の絵に、立てる物は板に、せいれいは3Dに ---- */
-function g3Items(D,now){const kd=cam.z;G3X.gph=false;if(G3X.gq.length)D=D.concat(G3X.gq);
+function g3Items(D,now,ec){const kd=cam.z;G3X.gph=false;if(G3X.gq.length)D=D.concat(G3X.gq);/* ec：地面にはる、光る絵（洞窟の大穴の底のあかりなど。同じわくで描いたキャンバス） */
   for(const it of D){if(it.t===-1){if(it.crack)it.draw();/* こわすときのひびは、地面にはる絵に（上の面だけ） */continue}/* 高い段のマス（地形は3D） */
     if(it.sp){g3Spirit(it.sp,now);continue}
     if(!it.A&&it.t>0&&it.own>=0)it.A=objFoot(it.own%W,(it.own/W)|0,1,1,it.own);/* 壁・ドア・柵など（自分で描き方をきめる立つ物）は、そのマスに立てる */
@@ -67,15 +73,20 @@ function g3Items(D,now){const kd=cam.z;G3X.gph=false;if(G3X.gq.length)D=D.concat
   g3RasFlush();
   /* 地面の絵をうつして、上にかさねるキャンバスにもどす */
   const c=ctx.canvas;if(!G3X.dc){G3X.dc=document.createElement('canvas')}const dc=G3X.dc;if(dc.width!==c.width||dc.height!==c.height){dc.width=c.width;dc.height=c.height}
-  const g=dc.getContext('2d');g.clearRect(0,0,dc.width,dc.height);g.drawImage(c,0,0);g3Normal();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,c.width,c.height);R3D.drape(dc,G3X.dr);
+  const g=dc.getContext('2d');g.clearRect(0,0,dc.width,dc.height);g.drawImage(c,0,0);g3Normal();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,c.width,c.height);R3D.drape(dc,G3X.dr,ec||null);
   /* せいれいの、ふきだし・持ち物・ゲージなど（体は3D） */
   for(const r of G3X.sp)g3SpiritOver(r,now)}
+/* 板の足もとの3Dの点（高さ G3X.lz をたす）。it.pull：見る向きに、その長さ（マス）だけ手前へ（画面の同じ所のまま。洞窟の岩の正面のかざりが、岩の中にうまらないように） */
+function g3AncIt(it,A){const a=g3Anc(A);if(G3X.lz)a[1]+=G3X.lz/LIFT*R3D.HSTEP;if(it.pull){const D=R3D.ray(a[0],a[1],a[2]);a[0]-=D.x*it.pull;a[1]-=D.y*it.pull;a[2]-=D.z*it.pull}return a}
+/* 光る地面の絵：いま地面の絵のキャンバス（ctx）に描いた物を、べつのキャンバスにうつして、ctx を空ける（g3Items の ec にわたす） */
+function g3Emit(){const c=ctx.canvas;if(!G3X.ec)G3X.ec=document.createElement('canvas');const e=G3X.ec;if(e.width!==c.width||e.height!==c.height){e.width=c.width;e.height=c.height}
+  const g=e.getContext('2d');g.clearRect(0,0,e.width,e.height);g.drawImage(c,0,0);ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,c.width,c.height);ctx.restore();return e}
 /* 立てる物を板にする */
 function g3Cap(it,now){const A=it.A;
   /* 1回め：チップの絵だけか、しらべながらおぼえる（ここでは描かない） */
   G3X.cq=[];G3X.ras=0;G3X.lz=0;G3X.nolift=true;g3Mode(G3K,A.px,A.py,0,0);G3X.rec=true;
   try{standTf(ctx,G3K,A.fx,A.fy,A.px,A.py);it.draw()}catch(e){G3X.ras=1}finally{G3X.rec=false}
-  const anc=g3Anc(A);if(G3X.lz)anc[1]+=G3X.lz/LIFT*R3D.HSTEP;
+  const anc=g3AncIt(it,A);
   if(!G3X.ras){const F=g3Faces(it,A,G3X.cq)||(it.box&&it.box.faces&&it.box.faces.length?it.box.faces:null);/* 屋根の列：面は、わく（box.faces）から */const FQ=it.box&&it.box.fq;G3X.cq.forEach((q,i)=>{q.a=anc;q.own=it.own;q.ly=Math.min(i,2);if(FQ)q.faces=FQ[Math.min(i,FQ.length-1)];else if(F)q.faces=F;G3X.q.push(q)});G3X.nolift=false;g3Back();return}
   /* 2回め：コードで描く所がある物は、その物ぜんぶを、毎コマ描く絵のページへ。ここでは場所だけとっておき、描くのは g3RasFlush（ぜんぶの大きさがわかってから、つめる） */
   const R=g3Box(it,A);if(R[2]>R[0]&&R[3]>R[1]){const q={raster:{x:0,y:0},sx:0,sy:0,sw:0,sh:0,c:[R[0],R[1],R[2],R[1],R[2],R[3],R[0],R[3]],a:anc,al:1,own:it.own,faces:it.box&&it.box.faces&&it.box.faces.length?it.box.faces:null};G3X.q.push(q);G3X.rq.push({it,A,R,q})}
@@ -99,7 +110,7 @@ function g3RasFlush(){const L=G3X.rq;if(!L.length)return;const RS=G3X.ras_pg,RW=
     ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,w,h);ctx.beginPath();ctx.rect(0,0,w,h);C0.clip.call(ctx);
     G3X.nolift=true;g3Mode(kr,A.px+R[0],A.py+R[1],0,0);G3X.lz=0;try{standTf(ctx,kr,A.fx,A.fy,A.px,A.py);it.draw()}catch(er){if(typeof lgErr==='function')lgErr('g3ras',er)}
     ctx.restore();ctx.save();ctx.setTransform(1,0,0,1,0,0);rg.drawImage(c,0,0,w,h,G3X.rx,G3X.ry,w,h);ctx.clearRect(0,0,w,h);C0.drawImage.call(ctx,kc,0,0,w,h,0,0,w,h);ctx.restore();
-    const a2=g3Anc(A);if(G3X.lz)a2[1]+=G3X.lz/LIFT*R3D.HSTEP;q.a=a2;q.raster.x=G3X.rx;q.raster.y=G3X.ry;q.sw=w;q.sh=h;G3X.rx+=w+1;G3X.rh=Math.max(G3X.rh,h)}
+    q.a=g3AncIt(it,A);q.raster.x=G3X.rx;q.raster.y=G3X.ry;q.sw=w;q.sh=h;G3X.rx+=w+1;G3X.rh=Math.max(G3X.rh,h)}
   G3X.nolift=false;g3Back();if(drop)G3X.q=G3X.q.filter(q=>!q.drop);G3X.rq=[]}
 /* 家の壁・ドア・塀・柵・生垣（つながる物）：カメラを向いた板でなく、ほんとうの壁の形（マスのまん中を通る、あつさ G3WT の「うで」。iso_conn.py の WT・WH・LH と同じ）の、上・南・東の面に、
    クォータービューの絵をはる（面の点→絵の点は、絵を写したときと同じ式）。板のままだと、3Dのカメラとクォータービューでマスのならび方がちがい、マスごとの壁がつながらない。
@@ -133,7 +144,7 @@ function g3Box(it,A){let b=it.box;if(b&&b.iso)return b;/* 足もとからのク�
 const G3ELS=new Set(['earth','water','fire','wind','wood']);
 function g3Spirit(r,now){if(r.hidden&&!(typeof peekH==='function'&&peekH(r)))return;const v=G3X.spv.get(r)||{x:r.x,y:r.y,yaw:Math.PI/4,ph:0,d:0};G3X.spv.set(r,v);
   const dx=r.x-v.x,dy=r.y-v.y,dd=Math.hypot(dx,dy),walking=dd>.002;if(walking)v.yaw=Math.atan2(dx,dy);else{const fc=v.fc,sv=SPV.get(r),back=fc?fc.back:sv&&sv.back,turn=fc?fc.turn:(sv&&sv.turn)||0,sg=fc?fc.f:r.face,face=fc&&fc.bedR!=null?fc.bedR*Math.PI/2/* ベッド：あおむけ。頭はまくらのほう＝顔の向きの反対（頭 北・西・南・東 → 顔 南・東・北・西） */:back?Math.PI*1.25:Math.PI/4+(sg<0?.5:-.5)*turn;let da=face-v.yaw;da=Math.atan2(Math.sin(da),Math.cos(da));v.yaw+=da*.15}/* 止まっているときの向き：前のコマに drawSpirit がわたした向き（g3Pose） */
-  v.x=r.x;v.y=r.y;const z=uLift(r),gy=R3D.groundH(r.x,r.y),y=z>0?Math.max(gy,z/LIFT*R3D.HSTEP):gy;
+  v.x=r.x;v.y=r.y;const z=r.cvA?0:uLift(r),gy=R3D.groundH(r.x,r.y),y=z>0?Math.max(gy,z/LIFT*R3D.HSTEP):gy;
   const e={el:G3ELS.has(r.elem)?r.elem:'earth',x:r.x,y,z:r.y,gy,yaw:v.yaw,mo:'stand',ph:(now/2000)%1,v,r};/* 動き（mo・ph）は g3SpiritOver の drawSpirit が g3Pose で書く。よばれないときは立ち姿 */
   G3X.sp.push(r);Object.defineProperty(r,'_g3',{value:{x:r.x,y,z:r.y,gy,e},enumerable:false,writable:true,configurable:true});/* セーブに入れない（e.r が自分をさすので、入るとセーブが作れない） */G3X.spl=G3X.spl||[];G3X.spl.push(e)}
 /* drawSpirit（G3.sp のとき）から：2Dと同じ動きの名前（spMotion）と動きの中の場所（spmPh）、向きを、3Dの姿勢にわたす。首だけ先に向ける歩き（walk_h…）は、3Dでは体をまわすので、ふつうの動き */
@@ -147,7 +158,7 @@ function g3Face(e,o){const md=o.sleep||o.floorSleep?'':o.mood==='cry'?'teary':o.
   e.fm=o.sleep||o.floorSleep||o.blink&&!md?'shut':md==='smile'||md==='joy'||md==='eat'?'hap':['teary','tear','shock','strain','sad','brave','tired','hungry'].includes(md)?md:'n';
   e.lash=!!(vr&&vr.lash&&e.fm!=='strain');e.cheek=!!(vr&&vr.cheek)}
 function g3SpiritOver(r,now){const p=r._g3;if(!p)return;const P=R3D.project(p.x,p.y,p.z),kk=dpr*P.s,fx=r.x*TS,fy=r.y*TS;
-  ctx.setTransform(kk*IQSX,0,0,kk*IQSY,dpr*P.x-kk*IQSX*fx,dpr*P.y-kk*IQSY*fy);G3X.nolift=true;G3.sp=true;G3X.cur=p.e;try{drawRes(r,now)}catch(e){frameErr&&frameErr('g3sp',e)}finally{G3.sp=false;G3X.nolift=false;G3X.cur=null}}
+  ctx.setTransform(kk*IQSX,0,0,kk*IQSY,dpr*P.x-kk*IQSX*fx,dpr*P.y-kk*IQSY*fy);G3X.nolift=true;G3.sp=true;G3X.cur=p.e;try{if(r.cvA)cvDrawActor(r.cvA,now);else drawRes(r,now)}/* cvA：洞窟のパーティ（g3CvSp） */catch(e){frameErr&&frameErr('g3sp',e)}finally{G3.sp=false;G3X.nolift=false;G3X.cur=null}}
 /* ---- 夜（render の夜の暗さの所でよぶ）：上から見た「あかりの地図」 ----
    G3LM.c：のこる暗さ（a。はじめ1、2Dの DMK と同じ描き方で、あかりの所をけずる）・G3LM.wc：火のあたたかい光（lighter）。せかいの点で描くので、groundTf は G3.LM の上から見た形になる（iso.js）。
    3Dの地面・物の板・せいれい・水は、この地図を自分の場所で読む（js/3d/mats.js の tnDark）。#cv の上の物には、地図を画面へ写して同じ暗さ（ふきだしの前なので、2Dと同じ物が暗くなる）。 */
@@ -160,8 +171,9 @@ function g3Night(dk,dkc,now,x0,y0,x1,y1){const L=G3LM,N=G3LMN;if(!L.c){for(const
     const litH=nightCut(g,k,x0,y0,x1,y1,now,false);/* 月明かりの帯（画面の絵）は、まだ3Dにしていない */
     const w=L.wg;w.setTransform(1,0,0,1,0,0);w.globalAlpha=1;w.globalCompositeOperation='source-over';w.clearRect(0,0,N,N);w.globalCompositeOperation='lighter';w.globalAlpha=.18;nightWarm(w,k,x0,y0,x1,y1,now);w.globalAlpha=1;w.globalCompositeOperation='source-over';
     G3.LM=null;g3WinLit(litH)}finally{G3.LM=null}
-  G3X.night={dk,dkc,lmr:L.r};
-  /* #cv の上の物にも同じ暗さ：暗さの色の地図を作り、地面（高さ0）の上の点で画面へ写す（遠近があるので、G3LMG×G3LMG に分けて、ひとつずつ3つの点からの形で） */
+  G3X.night={dk,dkc,lmr:L.r};g3NightOver(dk,dkc)}
+/* #cv の上の物にも同じ暗さ：暗さの色の地図を作り、地面（高さ0）の上の点で画面へ写す（遠近があるので、G3LMG×G3LMG に分けて、ひとつずつ3つの点からの形で） */
+function g3NightOver(dk,dkc){const L=G3LM,N=G3LMN,[X0,Z0,SZ]=L.r;
   const t=L.tg;t.setTransform(1,0,0,1,0,0);t.globalCompositeOperation='copy';t.drawImage(L.c,0,0);t.globalCompositeOperation='source-in';t.fillStyle='rgb('+dkc.join(',')+')';t.fillRect(0,0,N,N);t.globalCompositeOperation='source-over';
   const c=ctx,n=G3LMG,d=N/n,P=(i,j)=>R3D.project(X0+SZ*i/n,0,Z0+SZ*j/n);c.save();c.globalCompositeOperation='source-atop';c.globalAlpha=dk;c.imageSmoothingEnabled=true;
   const Q=[];for(let j=0;j<=n;j++){Q.push([]);for(let i=0;i<=n;i++)Q[j].push(P(i,j))}
@@ -183,9 +195,10 @@ function g3Off(e){if(e.ox||e.oy){const P0=R3D.project(e.x,e.y,e.z),Rv=R3D.camRig
 function g3Aur(){if(!S||S.rain)return 0;const h=hour(),d=h>=20?dayNo():h<6?dayNo()-1:0;if(d<1||seasonOf(d)!==3)return 0;return ((Math.imul(d,2654435761)>>>0)%1000)/1000<G3AURDAY?1:0}
 const G3AURDAY=.25;
 function g3Rain(){return S&&S.rain&&!snowNow()?(typeof stormNow==='function'&&stormNow()?'storm':'rain'):null}/* 雨の輪（雪の日はなし） */
-function g3End(now){if(!G3.on)return;g3Normal();{const v=dcNow(),n=G3X.night;R3D.light({aur:n?g3Aur():0,rain:g3Rain(),hd:HD2D,glow:HDGLOW,big:g3Big(now),wx:g3Wx(),sun:v.sun,amb:v.amb,sky:v.sky,el:v.el,dk:n?n.dk:0,dkc:n?n.dkc:[0,0,0],lm:n?G3LM.c:null,lw:n?G3LM.wc:null,lmr:n?n.lmr:null});G3X.night=null}/* 時間の色と夜（js/3d/r3d.js の light） */G3X.spl&&G3X.spl.forEach(g3Off);R3D.spirits(G3X.spl||[]);G3X.spl=[];R3D.sprites(G3X.q,G3X.used);if(navigator.webdriver&&!window.G3DRAW)return;/* 自動のテスト（GPUなしで1まい約1.2秒）では、3Dの絵は描かない。写真をとるときは window.G3DRAW=true */R3D.render(now)}
+function g3End(now){if(!G3.on)return;g3Normal();if(g3Cave()){const n=G3X.night,T=cvTheme(),vd=cvRGB(T.void);R3D.light({cave:true,hd:HD2D,glow:HDGLOW,big:0,wx:null,sun:G3CVL.sun,amb:G3CVL.amb,sky:vd.concat(vd),el:G3CVL.el,dk:n?n.dk:0,dkc:n?n.dkc:[0,0,0],lm:n?G3LM.c:null,lw:n?G3LM.wc:null,lmr:n?n.lmr:null});G3X.night=null}/* 洞窟：日の光でなく、洞窟の光（G3CVL）。空は、その階のやみの色 */
+  else{const v=dcNow(),n=G3X.night;R3D.light({aur:n?g3Aur():0,rain:g3Rain(),hd:HD2D,glow:HDGLOW,big:g3Big(now),wx:g3Wx(),sun:v.sun,amb:v.amb,sky:v.sky,el:v.el,dk:n?n.dk:0,dkc:n?n.dkc:[0,0,0],lm:n?G3LM.c:null,lw:n?G3LM.wc:null,lmr:n?n.lmr:null});G3X.night=null}/* 時間の色と夜（js/3d/r3d.js の light） */G3X.spl&&G3X.spl.forEach(g3Off);R3D.spirits(G3X.spl||[]);G3X.spl=[];R3D.sprites(G3X.q,G3X.used);if(navigator.webdriver&&!window.G3DRAW)return;/* 自動のテスト（GPUなしで1まい約1.2秒）では、3Dの絵は描かない。写真をとるときは window.G3DRAW=true */R3D.render(now)}
 /* ---- 地形のもと（マップがかわったら、かわった所だけ3Dで作りなおす） ---- */
-function g3World(){const first=G3X.S!==S;if(!first&&++G3X.sync%15)return;
+function g3World(){if(g3Cave()){g3CaveWorld();return}const first=G3X.S!==S;if(!first&&++G3X.sync%15)return;
   const n=W*H,hi=new Int8Array(n),kind=new Uint8Array(n),flat=new Uint8Array(n),fcol=new Uint8Array(n*3),fsig=new Int32Array(n),K=R3D.K,RM=typeof riftM==='function'?riftM():null,SM=typeof skyM==='function'?skyM():null,sky=new Uint8Array(n);/* sky：雲の海のマス（風）。3Dの水は、ここだけ雲の色（池・川は、ほかのステージと同じ水） */
   for(let j=0;j<n;j++){hi[j]=S.hi?S.hi[j]|0:0;const g=S.ground[j],f=S.floor&&S.floor[j];
     kind[j]=g===1&&!(RM&&RM[j]===1)?K.WATER:g===2?K.FORD:f&&G3PATH.has(f)?K.PATH:f&&BL[f]&&BL[f].floor?K.FLOOR:REV.has(j)?K.GRASS:K.BARE;
@@ -199,3 +212,31 @@ function g3World(){const first=G3X.S!==S;if(!first&&++G3X.sync%15)return;
     o.fsig.set(fsig);for(const j of R){const s=fsig[j]?g3FloorCell(j):-1;if(s!==o.fslot[j]){o.fslot[j]=s;box(j)}}}
   if(x1<0)return;o.hi.set(hi);o.kind.set(kind);o.sky.set(sky);o.flat.set(flat);o.fcol.set(fcol);R3D.dirty(x0,y0,x1,y1,G3FA.dirty);G3FA.dirty=false}
 const G3FS={};BLOCKS.forEach((b,i)=>{G3FS[b]=i+1});/* 床のしゅるいの番号 */
+/* ---- 洞窟（iso-cave.js の caveRender）：洞窟の地図から3Dの地形を作る ----
+   地図は 56 四方（CVW。44行（CVH）より南は、いちばん南の行と同じ高さ）で、地図の0行めは、せかいの z＝CVOY（R3D の地形の oz）。
+   高さは cvqH（岩は床より CVQL 高い・大穴は CVQAB 低い）。地面の色は、その階のテーマ：床＝あれ地（floor）・こけの床＝草（mossc）・岩の上（ROCK）・かべ＝がけ（rock）。水は道（くぼむ）で、水の色。
+   見ていないマスは、まっくら（seen）。大穴は、下へ行くほど暗い（deep）。 */
+const G3CVL={sun:[255,246,232],amb:[176,184,208],el:62},G3CVGLOW=.45;/* 洞窟の光：日なた・かげの色（0〜255）・光の高さ（度）。G3CVGLOW：光る物の色の光のこさ（2Dの光の絵のこさに、かける。3Dでは、地面も物もうけて、明るくなりすぎる） */
+function g3CaveCol(T){const R=T.rock,F=T.floor,M=T.mossc||R;return{grassA:M[4],grassB:M[3],grassC:M[5],dry:F[3],path:F[4],pathB:F[2],cliff:R[2],water:T.water[2],foam:T.water[0]}}
+function g3CaveWorld(){const C=CV,first=G3X.cvC!==C;if(!first&&++G3X.sync%15)return;
+  const N=CVW,n=N*N,K=R3D.K,T=cvTheme(),hi=new Int8Array(n),kind=new Uint8Array(n),flat=new Uint8Array(n),fcol=new Uint8Array(n*3),seen=new Uint8Array(n),fsig=new Int32Array(n),
+    rk=cvRGB(T.rock[3]),hw=T.hwall?cvRGB(T.hwall[3]):rk,wc=cvRGB(T.water[3]),col=(i,c)=>{fcol[i*3]=c[0];fcol[i*3+1]=c[1];fcol[i*3+2]=c[2]};
+  for(let z=0;z<N;z++)for(let x=0;x<N;x++){const i=z*N+x,y=Math.min(z,CVH-1),j=cvJ(x,y);hi[i]=Math.max(-8,Math.min(30,cvqH(x,y)));if(z>=CVH){kind[i]=K.ROCK;col(i,rk);continue}
+    seen[i]=C.seen[j]?1:0;flat[i]=C.ob.has(j)||C.br[j]||C.sb&&C.sb[j]?1:0;
+    if(cvqRock(j)){kind[i]=K.ROCK;col(i,C.hw[j]?hw:rk)}else if(C.wt[j]){kind[i]=K.PATH;col(i,wc)}else kind[i]=!C.ab[j]&&!C.br[j]&&cvMossAt(x,y)?K.GRASS:K.BARE}
+  const key='cv'+C.F.theme;
+  if(first||!G3X.W||G3X.W.key!==key){G3X.cvC=C;G3X.S=null;/* 村へもどったら、村の地形を作りなおす */G3X.W={W:N,H:N,hi,kind,sky:new Uint8Array(n),flat,fcol,fsig,fslot:new Int16Array(n).fill(-1),stage:'cave',key,oz:CVOY,col:g3CaveCol(T),outH:1,seen,deep:1,noWater:1};R3D.setWorld(G3X.W);return}
+  const o=G3X.W;let x0=N,y0=N,x1=-1,y1=-1;for(let i=0;i<n;i++)if(o.hi[i]!==hi[i]||o.kind[i]!==kind[i]||o.flat[i]!==flat[i]||o.seen[i]!==seen[i]||o.fcol[i*3]!==fcol[i*3]){const x=i%N,y=(i/N)|0;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
+  if(x1<0)return;o.hi.set(hi);o.kind.set(kind);o.flat.set(flat);o.seen.set(seen);o.fcol.set(fcol);R3D.dirty(x0,y0,x1,y1,false)}
+/* 洞窟のパーティ（cave.js の C.party の a）を、3Dのせいれいにする：a ごとに、かわらない「代わり」（g3Spirit が向き・歩きをおぼえる）。体の動きは cvDrawActor の drawSpirit（g3Pose） */
+const G3CVSP=new WeakMap();
+function g3CvSp(a){let r=G3CVSP.get(a);if(!r){r={cvA:a};G3CVSP.set(a,r)}r.x=a.x;r.y=a.y;r.elem=a.r.elem;r.face=a.face<0?-1:1;return r}
+/* 洞窟の暗さ（村の夜の g3Night と同じ「あかりの地図」）。cut(x,y,R)：せかいのマス (x,y) のまわり R マスを明るく（2Dの caveRender の cut と同じ形）。glow(x,y,R,色,こさ)：色のついた光を足す（光る水晶・きのこ）。L(cut, g, glow)：明かりを描く */
+function g3CaveNight(dk,dkc,L){const M=G3LM,N=G3LMN;if(!M.c){for(const k of['c','wc','tc']){M[k]=document.createElement('canvas');M[k].width=M[k].height=N}M.g=M.c.getContext('2d');M.wg=M.wc.getContext('2d');M.tg=M.tc.getContext('2d')}
+  const V=isoView(),X0=Math.floor(V.x0)-G3LMM,Z0=Math.floor(V.y0)-G3LMM,SZ=Math.max(V.x1-V.x0,V.y1-V.y0)+G3LMM*2,s=N/(SZ*TS);M.r=[X0,Z0,SZ,SZ];
+  const g=M.g;g.setTransform(1,0,0,1,0,0);g.globalCompositeOperation='source-over';g.globalAlpha=1;g.clearRect(0,0,N,N);g.fillStyle='#fff';g.fillRect(0,0,N,N);
+  const w=M.wg;w.setTransform(1,0,0,1,0,0);w.globalCompositeOperation='source-over';w.globalAlpha=1;w.clearRect(0,0,N,N);
+  g.setTransform(s,0,0,s,-X0*TS*s,-Z0*TS*s);g.globalCompositeOperation='destination-out';const LS=lightSpr(150);
+  w.setTransform(s,0,0,s,-X0*TS*s,-Z0*TS*s);w.globalCompositeOperation='lighter';w.imageSmoothingEnabled=true;
+  try{L((x,y,R)=>g.drawImage(LS,(x-R)*TS,(y-R)*TS,R*2*TS,R*2*TS),g,(x,y,R,col,a)=>{w.globalAlpha=a*G3CVGLOW;w.drawImage(cvGlowSpr(col),(x-R)*TS,(y-R)*TS,R*2*TS,R*2*TS)})}finally{g.globalCompositeOperation='source-over';g.globalAlpha=1;g.setTransform(1,0,0,1,0,0);w.globalCompositeOperation='source-over';w.globalAlpha=1;w.setTransform(1,0,0,1,0,0)}
+  G3X.night={dk,dkc,lmr:M.r};g3NightOver(dk,dkc)}

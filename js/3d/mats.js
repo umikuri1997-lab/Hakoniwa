@@ -8,7 +8,7 @@ export const U={time:{value:0},sunV:{value:new THREE.Vector3()},sunW:{value:new 
   sunC:{value:new THREE.Vector3(1,1,1)},ambC:{value:new THREE.Vector3(1,1,1)},skyL:{value:new THREE.Vector3(1,1,1)},skyT:{value:new THREE.Vector3(1,1,1)},
   dk:{value:0},dkC:{value:new THREE.Vector3()},lm:{value:null},lw:{value:null},lmr:{value:new THREE.Vector4(0,0,1,1)},
   /* 雨（水面の輪のこさ 0・1・あらし）・オーロラ（こさ 0〜1。夜の暗さをかけた物） */
-  rain:{value:0},aur:{value:0}};
+  rain:{value:0},aur:{value:0},cloud:{value:1}};/* cloud：雲のかげ・水にうつる雲のこさ（洞窟は 0） */
 /* 夜の暗さ（2Dの DMK と同じ：sRGB で、暗さの色を こさ×のこる暗さ でかさね、あたたかい光を足す）。c：リニアの色・p：せかいの場所（マス） */
 /* オーロラ（glsl-studies volumes 13「Auroral curtain」・MIT をかりた）：ひだのあるまくの下が緑、上のふちが赤。ここでは上から見た平らな面の上のまく（u：面の場所に AUR.scale をかけた物・t：秒）。かえすのはリニアの光 */
 export const AURFX=`vec3 ntAur(vec2 u,float t){u.y=mod(u.y+1.2,3.)-1.2;
@@ -17,13 +17,13 @@ export const AURFX=`vec3 ntAur(vec2 u,float t){u.y=mod(u.y+1.2,3.)-1.2;
   float ray=.27+.73*pow(.5+.5*sin(54.*u.x+3.4*sin(9.*u.x+.9*h+.22*t)+5.*sin(6.3*u.x)+t),2.);
   return mix(vec3(${AUR.green.join(',')}),vec3(${AUR.red.join(',')}),smoothstep(.41,.94,h))*e*ray;}
 `;
-export const NIGHT_U=AURFX+`uniform vec3 uSunC,uAmbC,uDkC;uniform float uDk,uAur,uNtT;uniform sampler2D uLM,uLW;uniform vec4 uLMR;
+export const NIGHT_U=AURFX+`uniform vec3 uSunC,uAmbC,uDkC;uniform float uDk,uAur,uNtT,uCloudK;uniform sampler2D uLM,uLW;uniform vec4 uLMR;
 vec3 tnDark(vec3 c,vec2 p){if(uDk<=0.)return c;vec2 u=(p-uLMR.xy)/uLMR.zw;float m=1.;vec3 w=vec3(0.);
   if(u.x>0.&&u.y>0.&&u.x<1.&&u.y<1.){vec2 q=vec2(u.x,1.-u.y);m=texture2D(uLM,q).a;vec4 l=texture2D(uLW,q);w=l.rgb*l.a;}
   vec3 s=pow(max(c,0.),vec3(1./2.2));s=mix(s,uDkC,uDk*m)+w*uDk;
   if(uAur>0.)s+=vec3(${AUR.green.join(',')})*${AUR.glow}*uAur*(.6+.4*sin(p.x*.21+p.y*.13+uNtT*.25)*sin(p.y*.17-p.x*.05-uNtT*.18));   /* オーロラの夜：地面と物が、ほんのり緑にゆらぐ */return pow(max(s,0.),vec3(2.2));}
 `;
-export function nightU(u){return Object.assign(u,{uSunC:U.sunC,uAmbC:U.ambC,uDkC:U.dkC,uDk:U.dk,uLM:U.lm,uLW:U.lw,uLMR:U.lmr,uAur:U.aur,uNtT:U.time})}
+export function nightU(u){return Object.assign(u,{uSunC:U.sunC,uAmbC:U.ambC,uDkC:U.dkC,uDk:U.dk,uLM:U.lm,uLW:U.lw,uLMR:U.lmr,uAur:U.aur,uNtT:U.time,uCloudK:U.cloud})}
 export const GRAD=(()=>{const d=new Uint8Array(TOON.length*4);TOON.forEach((v,i)=>{d[i*4]=d[i*4+1]=d[i*4+2]=Math.round(v*255);d[i*4+3]=255});
   const t=new THREE.DataTexture(d,TOON.length,1);t.magFilter=t.minFilter=THREE.LinearFilter;t.needsUpdate=true;return t})();
 export const PROJ_VS=`
@@ -51,7 +51,7 @@ const LUM='vec3(.3,.59,.11)';
 /* 空の雲の色（glsl-studies volumes 01「Backlit cumulus」・MIT をかりた）：日の光が前へ散る（ヘニエイ・グリーンスタイン）ので、日のほうを見ると、雲のうすいふちが明るい。
    sky：うしろの空の色（リニア）・xz：雲の面の場所・dir：見る向き。uTime・uSunW・uSunC（sRGB）がいる */
 export const SKYFX=`float skHG(float c){const float g=${CLOUD.g};return (1.-g*g)/(12.566*pow(1.+g*g-2.*g*c,1.5));}
-vec3 skCloud(vec3 sky,vec2 xz,vec3 dir){float d=skCd(xz,uTime);if(d<=0.)return sky;vec3 sc=lin(uSunC);
+vec3 skCloud(vec3 sky,vec2 xz,vec3 dir){float d=skCd(xz,uTime)*uCloudK;if(d<=0.)return sky;vec3 sc=lin(uSunC);
   vec3 b=mix(sky*.92+.03,sc,${CLOUD.lit}+.3*(1.-d))+sc*skHG(dot(dir,uSunW))*(1.-d)*1.5;return mix(sky,b,d*${CLOUD.k});}
 `;
 export const BUMP_FS=`{vec3 sp=-vViewPosition,q0=dFdx(sp),q1=dFdy(sp),bN=normalize(normal);vec2 s0=dFdx(tnUV),s1=dFdy(tnUV);vec3 q1p=cross(q1,bN),q0p=cross(bN,q0),bT=q1p*s0.x+q0p*s1.x,bB=q1p*s0.y+q0p*s1.y;
@@ -63,7 +63,7 @@ export const PXSHADE_FS=`{vec3 nV=normal+tnBump;nV=dot(nV,nV)>1e-6?normalize(nV)
   o=mix(o,pxShade(b,${CEL.hlk.toFixed(3)}),smoothstep(${CEL.hl-CEL.soft},${CEL.hl+CEL.soft},sm)*step(.5,shd));o*=mix(uAmbC,uSunC,lit);o*=clamp(1.+${BUMP.light}*(dot(nV,uSunV)-dot(tnGeoN,uSunV)/max(length(tnGeoN),1e-4)),.55,1.45);outgoingLight=lin(o)*${PX.gain.toFixed(2)};}
 `;
 export const RIM_FS=`outgoingLight+=vec3(${RIM.col.join(',')})*${RIM.k.toFixed(2)}*pow(1.-clamp(dot(normalize(normal),normalize(vViewPosition)),0.,1.),${RIM.pow}.)*(.4+.6*clamp(normal.y*.5+.5,0.,1.));`;
-export const AIR_FS=`{float cs=skCd(vWP.xz,uTime);outgoingLight*=1.-${CLOUDSH.k}*cs;
+export const AIR_FS=`{float cs=skCd(vWP.xz,uTime)*uCloudK;outgoingLight*=1.-${CLOUDSH.k}*cs;
   outgoingLight=mix(outgoingLight,lin(${C3(MIST.col)})*dot(outgoingLight,${LUM})*1.3,${MIST.k}*clamp(1.-vWP.y/${MIST.h},0.,1.));}
 outgoingLight=tnDark(outgoingLight,vWP.xz);
 `;
