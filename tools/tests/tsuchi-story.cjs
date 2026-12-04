@@ -60,21 +60,21 @@ const assert=require('node:assert/strict');
   console.log(JSON.stringify(b3),said.slice(0,40));assert.deepEqual(b3.seen,[0,1]);assert.equal(b3.ok.d,b3.ok.today,'その日の夜');assert.equal(b3.clr,2);
   /* 村：2つめの岩の山がくずれ、イブキの紹介 → 目標「夜の谷を守ろう」 */
   await run(`(()=>{document.querySelectorAll('.idea-reveal').forEach(e=>e.remove());GIFT_ACTIVE=false;S.t=(S.hold||0)+(dayNo()-1)*1440+15*60;if(!TSOPEN){camAnim=null;tsTick()}})()`);await page.waitForTimeout(5000);
-  const w1=await J(`(()=>{tsTick();const nq=NEWQ.length;NEWQ.length=0;NEWRES=null;HOLD.clear();checkQuest();return{open:S.ts.rub[1].open,nq,ibNew:S.ts.ibNew,q:QUESTS[S.quest].id}})()`);
+  const w1=await J(`(()=>{document.querySelectorAll('.idea-reveal,.pxpopw').forEach(e=>e.remove());GIFT_ACTIVE=false;/* 岩がくずれたあとに出る、新しい物の知らせをとじる（これが出ているあいだは、イブキの紹介をまつ） */tsTick();const nq=NEWQ.length;NEWQ.length=0;NEWRES=null;HOLD.clear();checkQuest();return{open:S.ts.rub[1].open,nq,ibNew:S.ts.ibNew,q:QUESTS[S.quest].id}})()`);
   console.log(JSON.stringify(w1));assert.equal(w1.open,1);assert.equal(w1.ibNew,0);assert.equal(w1.q,'tsookage');
   /* 20時：前ぶれの会話。トトとイブキは起きて見はる */
-  await run(`(()=>{S.t=(S.hold||0)+(dayNo()-1)*1440+20*60+5;tsTick()})()`);await talk();
+  await run(`(()=>{document.querySelectorAll('.idea-reveal,.pxpopw').forEach(e=>e.remove());GIFT_ACTIVE=false;S.t=(S.hold||0)+(dayNo()-1)*1440+20*60+5;tsTick()})()`);await talk();
   const n1=await J(`(()=>{stepWorld(2);return{eve:S.ts.ok.eve,g:S.res.filter(r=>r.tsNight).map(r=>r.name).sort(),hid:S.res.filter(r=>r.tsNight&&r.hidden).length}})()`);
   console.log(JSON.stringify(n1));assert.equal(n1.eve,1);assert.deepEqual(n1.g,['イブキ','トト']);assert.equal(n1.hid,0);
   /* 22時：ツチノオオカゲが来る（登場）→ イブキ「地われから」 */
-  await run(`(()=>{S.t=(S.hold||0)+(dayNo()-1)*1440+22*60+5;tsTick()})()`);await page.waitForTimeout(6200);
+  await run(`(()=>{document.querySelectorAll('.idea-reveal,.pxpopw').forEach(e=>e.remove());GIFT_ACTIVE=false;S.t=(S.hold||0)+(dayNo()-1)*1440+22*60+5;tsTick()})()`);await page.waitForTimeout(6200);
   await run(`(()=>{camAnim=null;BOSSHOLD=0})()`);await talk();
   const n2=await J(`(()=>{const e=tsOokE(),t=S.res.find(r=>r.name===TOTO),d0=Math.hypot(e.x-t.x,e.y-t.y);glHit(Math.floor(e.x),Math.floor(e.y),0,e);const hit=S.ts.ok.hit,hp=e.hp===e.max;e.stun=0;e.x=t.x+1.2;e.y=t.y;updEnemy(e,1);return{d0,hit,hp,met:e.met,flee:e.flee}})()`);
   console.log(JSON.stringify(n2));assert.ok(n2.d0>=8);assert.equal(n2.hit,1);assert.ok(n2.hp,'体力はへらない');assert.equal(n2.met,1);assert.ok(!n2.flee,'会話の前には、にげない');
-  await run(`tsTick()`);await talk();
+  await run(`(()=>{document.querySelectorAll('.idea-reveal,.pxpopw').forEach(e=>e.remove());GIFT_ACTIVE=false;tsTick()})()`);await talk();
   const n3=await J(`(()=>{const e=tsOokE(),t=S.res.find(r=>r.name===TOTO),ib=S.res.find(r=>r.name===IBUKI);const r={prot:e.prot,ibd:Math.hypot(ib.x-t.x,ib.y-t.y)};glHit(Math.floor(e.x),Math.floor(e.y),0,e);r.f1=e.flee;glHit(Math.floor(e.x),Math.floor(e.y),0,e);r.f2=e.flee;r.hit=S.ts.ok.hit;for(let i=0;i<400&&!e.gone;i++){e.stun=0;updEnemy(e,1)}r.gone=e.gone;r.hole=Math.hypot(e.x-(S.ts.hole%W+.5),e.y-(((S.ts.hole/W)|0)+.5));return r})()`);
   console.log(JSON.stringify(n3));assert.equal(n3.prot,1);assert.ok(n3.ibd<1.5,'イブキがトトの前');assert.ok(!n3.f1);assert.ok(n3.f2,'3回で、にげる');assert.equal(n3.hit,3);assert.ok(n3.gone&&n3.hole<1,'巣穴へ');
-  await run(`tsTick()`);await talk();
+  await run(`(()=>{document.querySelectorAll('.idea-reveal,.pxpopw').forEach(e=>e.remove());GIFT_ACTIVE=false;tsTick()})()`);await talk();
   const n4=await J(`(()=>({down:!!S.flags.tsOokDown,en:S.enemies.length,g:S.res.filter(r=>r.tsNight).length}))()`);
   console.log(JSON.stringify(n4));assert.ok(n4.down);assert.equal(n4.en,0);assert.equal(n4.g,0);
   /* 朝：目標のお話 */

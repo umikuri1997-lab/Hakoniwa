@@ -171,7 +171,7 @@ function icPend(){for(const k in CHA){const a=CHA[k];if(!a.ok&&!a.bad&&!a.fr)ret
 function icWaitURL(k){return ICWAIT[k]||(ICWAIT[k]="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='144' height='144'><!--"+encodeURIComponent(k)+"--></svg>")}
 function icWaitDone(){for(const id in ICWAIT){const w=ICWAIT[id],u=id.startsWith('st_')?stampIcon(id.slice(3)):iconURL(id);if(u===w)continue;delete ICWAIT[id];for(const im of document.querySelectorAll('img'))if(im.getAttribute('src')===w)im.src=u}}/* チップのページを読みおわったら、メニューに出ているかりの絵を、ほんとうのアイコンに */
 function iconDraw(id){/* アイコンのもとの絵を、大きなキャンバス（ICONTMP）に2倍の細かさで描く。返す：絵のある範囲 [x0,y0,はば,高さ]（何もなければ はば0）・チップのページを読みこみ中なら null */
-  const N=576,T=ICONTMP||(ICONTMP=document.createElement('canvas'));T.width=T.height=N;const t=T.getContext('2d');t.setTransform(1,0,0,1,0,0);t.clearRect(0,0,N,N);t.setTransform(2,0,0,2,0,0);/* 2倍の細かさで描く（1マス64ドットの絵が、そのままの細かさで入る） */
+  const N=832,T=ICONTMP||(ICONTMP=document.createElement('canvas'));T.width=T.height=N;const t=T.getContext('2d');t.setTransform(1,0,0,1,0,0);t.clearRect(0,0,N,N);t.setTransform(2,0,0,2,32,256);/* 左に32・上に256ドットのあき：背の高い遊具（3×3マス）が切れない *//* 2倍の細かさで描く（1マス64ドットの絵が、そのままの細かさで入る） */
   const p0=CHPN;ICON=true;try{if(BL[id].floor)drawFloor(t,id,96,160,7,true);else drawObj(t,id,96,160,7,(id==='berry'||id==='fruit')?100:id==='farm'?60:0,1)}finally{ICON=false}
   if(CHPN>p0)return null;/* チップのページを読みこみ中：とちゅうの絵（コードの仮の絵・影だけ）でアイコンを作らない */
   const d=t.getImageData(0,0,N,N).data;let x0=N,y0=N,x1=-1,y1=-1;for(let y=0;y<N;y++)for(let x=0;x<N;x++)if(d[(y*N+x)*4+3]>8){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}

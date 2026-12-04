@@ -26,7 +26,7 @@ function klotski(P){const W=4,H=5,key=s=>{const g=Array(20).fill('.');s.forEach(
     const fr=fukuroRoll;fukuroRoll=()=>[['orgel',1]];S.fukuro=1;fukuroOpen();fukuroRoll=fr;const st=document.querySelector('.pxcard .st');let taps=0;while(!document.querySelector('.pxcard .it img')&&taps<20){st.click();taps++}
     out.fukTaps=taps;out.fukItem=[...document.querySelectorAll('.pxcard .it span')].map(e=>e.textContent).join();document.querySelectorAll('.pxcard').forEach(e=>e.parentNode.remove());
     /* 草原のそうび */
-    const g0=GEAR_IDS.filter(id=>BL[id].g.gr&&!BL[id].g.sp&&S.recipes&&S.recipes[id]).length;const gN=()=>GEAR_IDS.filter(id=>BL[id].g.gr&&!BL[id].g.sp&&S.recipes[id]).length;giveItem('gg09',1);const g1=gN();S.mat.wood=Math.max(S.mat.wood||0,19);gearIdea('wood');out.gearLow=GEAR_IDS.filter(id=>BL[id].g.gr&&!BL[id].g.sp&&S.recipes[id]).length;S.mat.wood=20;gearIdea('wood');out.gearLearn=[g0,g1,gN()];out.gearHas=gearCount('gg09');out.ggKnown=recipeKnown('gg01');
+    /* 思いつく＝すぐおぼえるのではなく、せいれいのサブクエストが出る（ideaOffer・idea-sub.js）。おぼえた物か、サブクエストが出ている物を数える */const gk=id=>!!(S.recipes&&S.recipes[id])||ideaPend(id);const g0=GEAR_IDS.filter(id=>BL[id].g.gr&&!BL[id].g.sp&&gk(id)).length;const gN=()=>GEAR_IDS.filter(id=>BL[id].g.gr&&!BL[id].g.sp&&gk(id)).length;giveItem('gg09',1);const g1=gN();S.mat.wood=Math.max(S.mat.wood||0,19);gearIdea('wood');out.gearLow=gN();S.mat.wood=20;gearIdea('wood');out.gearLearn=[g0,g1,gN()];out.gearHas=gearCount('gg09');out.ggKnown=recipeKnown('gg01')||ideaPend('gg01');
     /* 図鑑の節目 */
     S.flags.zkMs=null;delete S.flags.zkMs;zkMsTick(1e9);const pt0=S.pt;S.fishRec={funa:1,koi:1,nijimasu:1,yumasu:1,namazu:1};zkMsTick(2e9);out.zk=[S.flags.zkMs[6],S.pt-pt0];out.zkNext=zkNext(6);
     /* 宝箱だけの家具 */

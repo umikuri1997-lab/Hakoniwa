@@ -36,7 +36,7 @@ const assert=require('node:assert/strict');
   const bd=JSON.parse(await run(`(()=>{const r=S.res[2];r.came=dayNo()-15;let d=dayNo()+2;while(!(bdayOn(r,d)&&seasonDay(d)!==CUPDAY&&S.res.every(q=>q===r||!bdayOn(q,d))))d++;return JSON.stringify({id:r.id,name:r.name,d})})()`));
   /* 前の日のないしょ話 */
   await to(bd.d-1,12);
-  const ev=JSON.parse(await run(`(()=>{S.ev=null;bdayEveTick();const k='bdy_${bd.id}_'+bdayYear(${bd.d});const e=SEV1.find(x=>x.k===k);if(!e)return JSON.stringify({});const L=e.L;checkSev();return JSON.stringify({k,at:e.at(),L,q:(S.sevP||[]).includes(k)})})()`));
+  const ev=JSON.parse(await run(`(()=>{/* 花火のごほうびでレベルアップの画面が出ていると、会話は待つ（sevBusy）。とじる */for(const id of['#lvup','#rlv'])$(id).hidden=true;S.ev=null;bdayEveTick();const k='bdy_${bd.id}_'+bdayYear(${bd.d});const e=SEV1.find(x=>x.k===k);if(!e)return JSON.stringify({});const L=e.L;checkSev();return JSON.stringify({k,at:e.at(),L,q:(S.sevP||[]).includes(k)})})()`));
   assert.ok(ev.at,'eve talk ready '+JSON.stringify(ev));assert.equal(ev.L.length,3);assert.ok(ev.L.every(l=>l[0]!==bd.name),'birthday spirit does not hear it');assert.ok(ev.L[0][1].includes(bd.name),'names the birthday spirit');assert.ok(ev.q,'pink bubble queued');
   /* 当日：きまっていたイベントのあとにつづく */
   await to(bd.d,6.02);
@@ -62,7 +62,7 @@ const assert=require('node:assert/strict');
   assert.ok(await run(`[...document.querySelectorAll('#sheetBody .btn')].find(b=>b.textContent==='おいわい').classList.contains('lack')`),'once a day');await run(`closeSheet()`);
   /* つぎの朝、お礼の手紙 */
   await to(bd.d+1,6.02);const lt=JSON.parse(await run(`(letterMorning(),JSON.stringify((S.letters||[]).filter(l=>l.k==='bday')))`));
-  assert.equal(lt.length,1);assert.ok(lt[0].tx.length>=3&&lt[0].tx.length<=6,'手紙は3〜6行（できごと・お世話・ひみつの行がつく）');assert.equal(lt[0].who,bd.name);
+  assert.equal(lt.length,1);assert.ok(lt[0].tx.length>=3&&lt[0].tx.length<=8,'手紙は、letter-data.js の1通まるごとの文（3〜8行。つけたしの行はない）');assert.equal(lt[0].who,bd.name);
   /* 時間をすぎたら、その年はやめる */
   const ms=await run(`(()=>{S.ev={id:'bday',day:dayNo(),bd:${bd.id},who:S.res.map(r=>r.id),paid:{pt:0,food:[]},ph:null};S.t=(dayNo()-1)*1440+18.5*60;evTick();return S.ev})()`);assert.equal(ms,null,'dropped after window');
   await page.waitForTimeout(500);assert.deepEqual(errors,[]);await browser.close();console.log('Birthday & hanabi: ok');

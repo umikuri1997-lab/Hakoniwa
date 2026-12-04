@@ -20,7 +20,7 @@ const assert=require('node:assert/strict');
   /* 場面のとちゅうで村を切りかえても、止まったままにならない */
   await run(`(()=>{const a=(CY+9)*W+CX-8;for(const q of[a,a+1,a+2])if(S.obj[q])delete S.obj[q];S.obj[a]='sandbox';S.obj[a+2]='tub';recount()})()`);
   await page.waitForFunction(()=>sacredEval('!!SPOTSCN'),{},{timeout:8000});await page.waitForTimeout(1500);
-  await run('resetVillageTransient()');await run(`SPOT_POPS.length=0`);assert.equal(await run('GIFT_ACTIVE||!!SPOTSCN'),false,'reset clears the scene');
+  /* 村を切りかえると、前の村の SPOT_POPS は捨てられる（showSpotPop の state 比べ）。同じ村のままだと、のこったカードがすぐ出るので、同じ呼び出しの中で捨てる */await run(`(()=>{SPOT_POPS.length=0;resetVillageTransient()})()`);await page.waitForTimeout(300);assert.equal(await run('GIFT_ACTIVE||!!SPOTSCN'),false,'reset clears the scene');
   await run(`(()=>{for(;;){const b=document.querySelector('.idea-reveal button');if(!b)break;b.disabled=false;b.click()}})()`);
   console.log('Spot scene: map scene before the card, camera returns, reset is safe');
   assert.deepEqual(errors,[]);await browser.close();

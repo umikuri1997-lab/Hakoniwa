@@ -6,8 +6,8 @@ const assert=require('node:assert/strict');
     const out={};const x0=(f.x|0)+3,y0=(f.y|0)+2;
     /* 小屋がなく、小屋をまだひらめいていなくても、野良が来る。はじめてタップすると、その生き物の小屋をひらめく */
     {const R=Math.random,rc=S.recipes;S.recipes=Object.assign({},rc);delete S.recipes.coop;delete S.recipes.barn;S.ani=[];recount();Math.random=()=>0;strayMorning();Math.random=R;const a=S.ani[0];
-      out.idea0=!!(a&&a.stray);if(a){S.flags.aniMet={hane:1,moko:1,tsuno:1};a.dr=1;document.querySelectorAll('.pxcard').forEach(c=>c.parentNode.remove());aniPop(a);out.ideaLearn=recipeKnown(ANI[a.k].hut);out.ideaNoPop=!document.querySelector('.pxcard');}
-      S.recipes=rc;rc.coop=rc.barn=true;S.ani=[];S.flags.aniMet={};ITEM_GIFTS.length=0;document.querySelectorAll('.idea-reveal,.gift-reveal').forEach(e=>e.remove())}
+      out.idea0=!!(a&&a.stray);if(a){S.flags.aniMet={hane:1,moko:1,tsuno:1};a.dr=1;document.querySelectorAll('.pxcard').forEach(c=>c.parentNode.remove());aniPop(a);out.ideaLearn=ideaPend(ANI[a.k].hut)&&!recipeKnown(ANI[a.k].hut);out.ideaNoPop=!!document.querySelector('.pxcard');document.querySelectorAll('.pxcard').forEach(c=>c.parentNode.remove());}
+      S.recipes=rc;rc.coop=rc.barn=true;S.ani=[];S.ideaQ={};S.flags.aniMet={};ITEM_GIFTS.length=0;document.querySelectorAll('.idea-reveal,.gift-reveal').forEach(e=>e.remove())}
     /* 7×7 のかこい（柵）。中に、とり小屋（左上の近く）と水（池1マス） */
     const clear=(x,y)=>{const j=y*W+x;S.obj[j]='';delete S.ref[j];S.floor[j]='';S.ground[j]=0;if(S.fog)S.fog[j]=0};
     for(let y=y0-1;y<=y0+7;y++)for(let x=x0-1;x<=x0+7;x++)clear(x,y);
@@ -34,12 +34,12 @@ const assert=require('node:assert/strict');
     /* 「しらべる」で生き物をタップ → 小さな画面 →「なでる」→ いちばん近いせいれいが、なでにいく → よろこぶ → たのしさ+5。1ぴき1日1回 */
     {const a0=S.ani[0];AJOY.delete(a0);S.hold=0;S.t=1440*3+10*60;a0.path=null;a0.eat=0;f.fun=50;endAct(f);f.act=null;setMode&&setMode('look');
       document.querySelectorAll('.pxcard').forEach(c=>c.parentNode.remove());
-      {const q=ptS(a0.x,a0.y,a0.x*TS,(a0.y-.3)*TS);onTap(q.x,q.y)}
+      CRIT=[];/* 小さな生き物（ランダム）・せいれいが近くにいると、そっちが先にタップされる */{const fx=f.x,fy=f.y;f.x=a0.x+6;f.y=a0.y;const q=ptS(a0.x,a0.y,a0.x*TS,(a0.y-.3)*TS);onTap(q.x,q.y);f.x=fx;f.y=fy}
       const card=document.querySelector('.pxcard');out.pop=card?card.textContent:'';
       if(card)card.querySelector('.go').click();out.asked=!!(f.act&&f.act.type==='apetq');out.toastPet=[...document.querySelectorAll('#toasts > *')].map(x=>x.textContent).join('|');
       let joy=-1,chip=null;for(let i=0;i<20000;i++){S.food=100;f.hunger=hMax(f);f.energy=100;stepWorld(.1);if(AJOY.has(a0)){joy=i;chip=aniChip(a0,performance.now());break}}
       out.joy=joy;out.joyChip=chip===CHIPS['ani:hane#j0'];out.fun=f.fun;out.petD=a0.petD===callDay();
-      {const q=ptS(a0.x,a0.y,a0.x*TS,(a0.y-.3)*TS);onTap(q.x,q.y)}const c2=document.querySelector('.pxcard');if(c2)c2.querySelector('.go').click();
+      CRIT=[];/* 小さな生き物（ランダム）・せいれいが近くにいると、そっちが先にタップされる */{const fx=f.x,fy=f.y;f.x=a0.x+6;f.y=a0.y;const q=ptS(a0.x,a0.y,a0.x*TS,(a0.y-.3)*TS);onTap(q.x,q.y);f.x=fx;f.y=fy}const c2=document.querySelector('.pxcard');if(c2)c2.querySelector('.go').click();
       out.again=!!(f.act&&f.act.type==='apetq');out.why=aniPetWhy(a0);if(c2)c2.parentNode.remove();
       for(const k of ['hane','moko','tsuno'])for(const j of ['j0','j1','j2'])if(!CHIPS['ani:'+k+'#'+j])out.noChip=(out.noChip||'')+k+j}
     /* 夕方：とれる物 */
@@ -69,7 +69,7 @@ const assert=require('node:assert/strict');
     strayMorning=SM0;
     return JSON.stringify(out)})()`));
   console.log(r);
-  assert.equal(r.idea0,true,'stray comes without hut');assert.equal(r.ideaLearn,true,'tap learns hut');assert.equal(r.ideaNoPop,true,'idea instead of popup');assert.equal(r.fenceWalk,false,'fence blocks');assert.ok(r.pen>0,'pen found');assert.equal(r.huts,1);assert.equal(r.open,null,'open fence is not a pen');
+  assert.equal(r.idea0,true,'stray comes without hut');assert.equal(r.ideaLearn,true,'tap offers the hut idea sub-quest (learned only after accepting)');assert.equal(r.ideaNoPop,true,'the stray popup is still shown together with the idea offer');assert.equal(r.fenceWalk,false,'fence blocks');assert.ok(r.pen>0,'pen found');assert.equal(r.huts,1);assert.equal(r.open,null,'open fence is not a pen');
   assert.equal(r.noStray,0,'no stray at 99%');assert.equal(r.stray,true,'stray came');assert.equal(r.strayOut,true,'outside village');
   assert.ok(r.spop.includes('野良のハネマリ')&&r.spop.includes('むかえる'),r.spop);assert.equal(r.atTap,true,'tap finds stray');assert.equal(r.going,true,'spirit goes');assert.ok(r.led>=0,'leading');assert.ok(r.home>=0,'settled');assert.equal(r.inPen0,true);assert.equal(r.h,true);
   assert.deepEqual(r.sdrop,['food:egg:1:true','mat:wool:1:true','food:milk:1:true',0],'stray drops '+r.sdrop);

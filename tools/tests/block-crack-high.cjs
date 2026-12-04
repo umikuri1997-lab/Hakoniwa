@@ -7,7 +7,7 @@ const one=async(h,dx)=>{const P=JSON.parse(await run(`(()=>{const r=S.res[0];let
  for(let i=0;i<${h};i++)terraUp(j,'blk_stone');recount();dirty=true;window._j=j;
  for(let sy=0;sy<VH;sy+=3)for(let sx=0;sx<VW;sx+=3){const c=pickCell(sx,sy);if(c&&c.j===j){pickDown(sx,sy);return JSON.stringify({sx,sy,h:hiAt(j)})}}return 'null'})()`));
  await page.waitForTimeout(1500);
- const n=await run(`(()=>{const g=cv.getContext('2d'),dpr=cv.width/cv.getBoundingClientRect().width;let n=0;for(let dy=-40;dy<=40;dy+=2)for(let dx=-40;dx<=40;dx+=2){const d=g.getImageData((${P.sx}+dx)*dpr,(${P.sy}+dy)*dpr,1,1).data;if(d[0]>180&&d[2]>180&&d[1]<80)n++}const dig=!!(PICKH&&PICKH.dig);pickCancel();return JSON.stringify({n,dig})})()`).then(JSON.parse);
+ const n=await run(`(()=>{/* 3D：ひびは、地面にはる絵（draw-3d.js の G3X.dc）に描かれる */const c=G3X.dc,g=c.getContext('2d'),d=g.getImageData(0,0,c.width,c.height).data;let n=0;for(let i=0;i<d.length;i+=4)if(d[i]>180&&d[i+2]>180&&d[i+1]<80&&d[i+3]>200)n++;const dig=!!(PICKH&&PICKH.dig);pickCancel();return JSON.stringify({n,dig})})()`).then(JSON.parse);
  return {h:P.h,...n}};
 const flat=await one(0,0);console.log('flat',flat);assert.ok(flat.dig);assert.ok(flat.n>10,'crack shows on flat ground');
 const high=await one(2,6);console.log('high',high);assert.equal(high.h,2);assert.ok(high.dig);assert.ok(high.n>10,'crack shows on a stacked block');

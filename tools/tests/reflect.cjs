@@ -2,7 +2,7 @@
    知らせは1回だけ（再会のあとの、しずかな時間がおわってから）。フリーモードには出さない */
 const assert=require('node:assert/strict');
 (async()=>{const {browser,page,run,errors}=await require('../sim/boot.cjs')();
-  await run(`document.querySelector('#dialog').hidden=true;S.introSeen=true;S.flags.tapped=1;S.hold=0;if(sheet)closeSheet();`);
+  await run(`document.querySelector('#dialog').hidden=true;S.introSeen=true;S.flags.tapped=1;S.hold=0;S.flags.ret1=1;/* クリア後のお見送りは、見おわった村にする（見おわる前は、お見送りのあいだ、知らせをまつ） */if(sheet)closeSheet();`);
   const txt=`document.querySelector('#sheetBody').textContent+document.querySelector('#sheetTitle').textContent`;
   const bad=t=>/undefined|NaN|null|てん|ランク|スコア/.test(t);
   /* クリア前は、思い出帳にも出さない */

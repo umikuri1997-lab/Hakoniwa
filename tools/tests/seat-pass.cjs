@@ -14,7 +14,7 @@ const assert=require('node:assert/strict');
     a.x=p%W+.5;a.y=((p/W)|0)+.5;const G=roadSearch(a.x|0,a.y|0),path=pathTo(G,p+6);
     const via=path.includes(p+3);
     /* 上のまわり道もふさぐと、いすの上を通る */
-    for(let c=-1;c<=7;c++)S.obj[p-W+c]='fence';recount();const G2=roadSearch(a.x|0,a.y|0),p2=pathTo(G2,p+6);
+    for(let c=-1;c<=7;c++)S.obj[p-W+c]='fence';S.obj[p-1]='fence';S.obj[p+7]='fence';/* 通路の両はしもふさぐ（あいていると、柵の外をまわる道がのこる） */recount();const G2=roadSearch(a.x|0,a.y|0),p2=pathTo(G2,p+6);
     /* 使わない行動で、いすのマスへ */
     startAct(a,G2,'idle',p+3,{dur:5});const st=a.act.stand;
     /* 使う行動（いすで休む）は、いすの上 */

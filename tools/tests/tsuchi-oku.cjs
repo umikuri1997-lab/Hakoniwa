@@ -9,8 +9,8 @@ const assert=require('node:assert/strict');
   /* じゅんび：トトはにげたあと（totoGone）。ハニとイブキがいる */
   const a0=await J(`(()=>{const add=(n,el)=>{if(!S.res.some(r=>r.name===n)){const q=mkRes(S,n+'-t',el,CX+.5,CY+2.5);q.name=n;q.hunger=hMax(q);S.res.push(q)}};add(HANI,'earth');add(IBUKI,'fire');
     const t=S.res.find(r=>r.name===TOTO);S.res=S.res.filter(r=>r!==t);S.ts.totoGone=t;S.ts.carve=[0,1,2];S.cvClr=9;S.flags.tsOokDown=1;for(const r of S.res)r.hunger=hMax(r);
-    return{q:QUESTS.map(q=>q.id).slice(-2),must:(tsCaveMust()||{}).name}})()`);
-  console.log(JSON.stringify(a0));assert.deepEqual(a0.q,['tsbridge','tsoku']);assert.equal(a0.must,undefined,'大橋の前は、ハニはかならずでない');
+    return{q:(ids=>ids.slice(ids.indexOf('tsoku')-1,ids.indexOf('tsoku')+2))(QUESTS.map(q=>q.id)),must:(tsCaveMust()||{}).name}})()`);
+  console.log(JSON.stringify(a0));assert.deepEqual(a0.q,['tsbridge','tsoku','tsnushi']);/* 大橋 → 10階 → 根のそば（土の目標のさいご） */assert.equal(a0.must,undefined,'大橋の前は、ハニはかならずでない');
   /* 大橋の前は、10階にトトはいない */
   const a1=await enter(['ハニ','イブキ']);assert.equal(a1.oku,false);await run(`caveAbort()`);
   /* 大橋のあと：ハニがかならずいっしょ。ハニがいないと、トトはいない */
