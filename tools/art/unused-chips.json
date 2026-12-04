@@ -3048,6 +3048,17 @@
         "sp_wood:tip",
         "sp_wood:tipS"
       ]
+    },
+    {
+      "reason": "洞窟は3Dになり、床・岩・かべは村と同じ3Dの地形（テーマの色）で描く。2Dのひし形のタイルのもとにしていた洞窟のテクスチャは使わない（持ち主がきめた：洞窟のチップの絵は使わなくなる）。",
+      "ids": [
+        "cave:cols",
+        "cave:ccols",
+        "cave:ground",
+        "cave:moss",
+        "cave:caus",
+        "cave:pebble"
+      ]
     }
   ]
 }

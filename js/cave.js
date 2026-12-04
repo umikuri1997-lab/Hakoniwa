@@ -610,7 +610,7 @@ function caveEnter(list,food,fl){if(CV||!list.length)return false;fl=clamp(fl|0,
   cam.z=clamp(cam.z,1.15,1.8);cvCamTo(1);for(const a of C.party)cvReveal(a.x,a.y-CVOY,cvSeeR());cvHudUpd();sfx('next');cvAwayOut(list);cvVNoteInit(C);toast('洞窟の'+(fl+1)+'階に入った');return true}
 function cvBfsRing(tj,n){/* tj から近い順に、歩けるマスを n こ */const out=[],seen=new Set([tj]),q=[tj];for(let h=0;h<q.length&&out.length<n;h++){const j=q[h];out.push(j);for(const[dx,dy]of DIRS){const a=cvX(j)+dx,b=cvY(j)+dy;if(a<0||b<0||a>=CVW||b>=CVH)continue;const k=cvJ(a,b);if(seen.has(k)||!cvWalk(k)||!cvStepOK(k,j))continue;seen.add(k);q.push(k)}}return out}
 function cvLootText(L){const t=[];for(const k in L.items)if(L.items[k])t.push(BL[k].name);for(const k in L.fos)if(L.fos[k])t.push(CVFOS[k]+' '+L.fos[k]+'こ');for(const k in L.mat)if(L.mat[k])t.push(MATN[k]+' '+L.mat[k]+'こ');if(L.fukuro)t.push('ふしぎなふくろ '+L.fukuro+'こ');if(L.mapPc)t.push('地図の切れはし '+L.mapPc+'こ');if(L.pt)t.push('パワー '+L.pt);return t}
-function cvClose(C){CV=null;cvqFree();document.body.classList.remove('cave');if(C.hud)C.hud.remove();if(C.dk)C.dk.width=C.dk.height=0;C.tx=C.qT=null;for(const c of C.abi||[])c.width=c.height=0;C.abi=C.abp=null;if(C.wflow)C.wflow.width=C.wflow.height=0;C.wflow=C.wpat=null;for(const c of Object.values(C.gls||{}))c.width=c.height=0;C.gls=null;if(C.mist)C.mist.width=C.mist.height=0;C.mist=C.mistP=C.shafts=null;for(const c of Object.values(C.crysImg||{}))if(c)c.width=c.height=0;C.crysImg=null;/* 作業用のキャンバスは、すぐ手ばなす */
+function cvClose(C){CV=null;document.body.classList.remove('cave');if(C.hud)C.hud.remove();if(C.dk)C.dk.width=C.dk.height=0;C.tx=C.qT=null;for(const c of C.abi||[])c.width=c.height=0;C.abi=C.abp=null;if(C.wflow)C.wflow.width=C.wflow.height=0;C.wflow=C.wpat=null;for(const c of Object.values(C.gls||{}))c.width=c.height=0;C.gls=null;if(C.mist)C.mist.width=C.mist.height=0;C.mist=C.mistP=C.shafts=null;for(const c of Object.values(C.crysImg||{}))if(c)c.width=c.height=0;C.crysImg=null;/* 作業用のキャンバスは、すぐ手ばなす */
   EVAP=[];LIGHTARM=false;if(typeof dockSync==='function')dockSync();cam.x=C.cam0.x;cam.y=C.cam0.y;cam.z=C.cam0.z;clampCam()}
 function caveAbort(){if(CV){cvClose(CV);cvAwayBack()}}/* 村を切りかえるとき：何もわたさずにおわる（せいれいは村へもどす） */
 /* つれていったせいれいは、洞窟にいるあいだ、村のせいれい（S.res）から出しておく（S.cvAway。セーブにも入る）。村は、のこった子だけで動く */
@@ -880,11 +880,8 @@ const CVTHEMES={
   ro:{name:'神の創造炉',out:'void',deco:{roots:.2,plant:.02,plants:[0,1,9],edge:[1,9],vine:.12,gmoss:.01,big:.03},glow:'#ff9a50',moss:.05,ptex:'pebble',mossc:['#1c1210','#2e1c16','#402820','#563428','#6e4434','#8a5a44'],crys:null,rock:['#14100e','#2a1c18','#3e2a22','#54382c','#6c4838','#88604a'],floor:['#34281f','#5c4636','#624c3b','#685240','#705a46','#8a7258'],water:['#d8eedc','#8cc8b0','#4c8e80','#2a5a54','#bfe8d8'],void:'#0a0605',dark:'10,5,4'}};/* 10階：いちばんおくの、神をつくる炉（すすとおき火の色） */
 const cvTheme=()=>CVTHEMES[CV.F.theme]||CVTHEMES.roots;
 const cvRGB=h=>[parseInt(h.slice(1,3),16),parseInt(h.slice(3,5),16),parseInt(h.slice(5,7),16)];
-/* 絵のチップを、こさの番号で読めるようにする（1回だけ）。読みこみ中なら null */
-function cvTexData(){const C=CV;if(C.tx)return C.tx;const T={};for(const k of['cols','ccols','ground','moss','caus','pebble']){const id='cave:'+k,ch=cvChipOf(id);if(!ch)continue;const im=chipImgs(ch,id)[0];if(!im.ok)return null;
-    const d=im.getContext('2d').getImageData(0,0,im.width,im.height).data,L=new Int8Array(im.width*im.height);for(let i=0;i<L.length;i++)L[i]=d[i*4+3]?Math.min(5,Math.round(d[i*4]/50)):-1;
-    let top=im.height;for(let y=0;y<im.height&&top===im.height;y++)for(let x=0;x<im.width;x++)if(L[y*im.width+x]>=0){top=y;break}
-    T[k]={w:im.width,h:im.height,L,top}}
+/* 水の模様（村と同じ水のテクスチャ）を、こさの番号で読めるようにする（1回だけ）。読みこみ中なら null */
+function cvTexData(){const C=CV;if(C.tx)return C.tx;const T={};
   {const ch=cvChipOf('tex:water');if(ch){const im=chipImgs(ch,'water')[0];if(!im.ok)return null;/* 水の模様：村と同じ水のテクスチャ（tex:water）の明るさを、3だん（0・1・2）にする */
     const d=im.getContext('2d').getImageData(0,0,im.width,im.height).data,n=im.width*im.height,Y=new Float32Array(n);for(let i=0;i<n;i++)Y[i]=d[i*4]*.3+d[i*4+1]*.59+d[i*4+2]*.11;
     const so=Float32Array.from(Y).sort(),q1=so[(n*.3)|0],q2=so[(n*.8)|0],L=new Int8Array(n);for(let i=0;i<n;i++)L[i]=Y[i]<q1?0:Y[i]<q2?1:2;T.water={w:im.width,h:im.height,L,top:0}}}
@@ -985,7 +982,7 @@ function cvDrawObj(j,o,now){const C=CV,ox=cvX(j)*TS,oy=(cvY(j)+CVOY)*TS,k=o.k,hs
 function cvDrawActor(a,now){const C=CV,r=a.r,eat=a.eatU>now,walking=a.path.length>0&&!eat,sd=now-a.swing;let px=a.x*TS,py=a.y*TS;
   if(a.swing&&sd>=0&&sd<400)px+=(a.face<0?-1:1)*atkLunge(sd);px+=hitOff(a,now,1)[0];
   const jd=now-(a.jumpT||-1e9),hop=jd>=0&&jd<1000?Math.abs(Math.sin(jd/130))*9*(1-jd/1000):0,fy=py+9-hop,wd=spWalkD(a,a.x,a.y,walking);/* 歩く絵の上下は絵の中（コードでは上下させない）・コマは歩いた道のりで */
-  shadow(ctx,px,py+8,12,3.6);
+  if(!G3.sp)shadow(ctx,px,py+8,12,3.6);/* 3Dのせいれいは、3Dのかげ */
   const pk=a.swing&&sd>=0&&sd<420?sd/420:null,J=a.job&&!walking?a.job:null,job=J&&CVJOBANIM[J.k]&&(J.k==='push'||J.k==='topple'?cvCell(a)===J.s:true)?CVJOBANIM[J.k]:a.blowU>now?'point':'',joy=a.joyU>now,fight=C.en.some(e=>!e.dead&&!e.asleep&&Math.hypot(e.x-a.x,e.y-a.y)<CVAGGRO);
   drawSpirit(ctx,r.elem,px,fy,.435,a.face<0?-1:1,{dot:1,t:now/1000+a.id*1.7,vr:r.vr,pp:pk,anim:pk!=null?'punch':eat?'eat':joy?'clap':job,food:eat?a.eatE:'',walk:walking,wd,work:!!job,back:joy||eat?false:a.back,turn:joy||eat?0:a.turn,sleep:a.tsSleep>0,mood:a.shockU>now?'shock':joy||eat?'joy':r.hunger<HUNGRYF?'hungry':fight?'brave':'',blink:(now/1000+a.id*1.3)%3.4<.13});
   if(a.hurtU>now){const m=hMax(r),v=clamp(r.hunger/m,0,1);P4('rgba(0,0,0,.6)',px-12,py+11,24,5);P4(v>.5?'#7ee08a':v>.25?'#ecdcbc':'#ff6b6b',px-11,py+12,Math.max(2,Math.round(22*v)),3)}
@@ -1014,13 +1011,11 @@ const CVGLOWP=new Set([2,3,6,7,14,15,17,19,26,27,28,30,31,34,36]);/* 光る植�
 const cvGlows=d=>d.k==='crys'||d.k==='shroom'||d.k==='vine'||d.k==='gmoss'||(d.k==='plant'&&CVGLOWP.has(d.v));
 function cvGlowSpr(col){const C=CV;if(!C.gls)C.gls={};let c=C.gls[col];if(c)return c;c=C.gls[col]=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d'),q=cvRGB(col),G=g.createRadialGradient(32,32,0,32,32,32);
   G.addColorStop(0,'rgba('+q+',.9)');G.addColorStop(.35,'rgba('+q+',.35)');G.addColorStop(1,'rgba('+q+',0)');g.fillStyle=G;g.fillRect(0,0,64,64);return c}
-function cvGlowDraw(now){cvBakeGlow(now);const C=CV,TH=cvTheme(),SH='#8ef0e0',FLW='#c89cff';const GA=Object.getOwnPropertyDescriptor(CanvasRenderingContext2D.prototype,'globalAlpha');
-  for(const d of C.deco||[]){if(!C.seen[d.j]||!cvGlows(d))continue;const p=.5+.5*Math.sin(now/900+d.j*1.7),col=d.k==='crys'?TH.crys[d.v][3]:d.k==='shroom'?SH:d.k==='plant'&&(d.v===3||d.v===15)?FLW:TH.glow,cx=cvX(d.j)*TS+d.dx+16,cy=(cvY(d.j)+CVOY)*TS+(d.dy||0)+(d.k==='crys'?2:d.k==='vine'?-8:8);cvqAt(ctx,cvqObj(cvX(d.j),cvY(d.j),1,1),()=>{/* クォータービュー：かざりと同じ足もとで立てて */
-    ctx.save();ctx.globalCompositeOperation='lighter';ctx.globalAlpha=d.k==='shroom'?.28+.14*p:.16+.12*p;const r=d.k==='crys'?56:d.k==='shroom'?46:d.k==='gmoss'?26:34;ctx.imageSmoothingEnabled=true;ctx.drawImage(cvGlowSpr(col),cx-r,cy-r,r*2,r*2);ctx.restore();ctx.imageSmoothingEnabled=false;
-    ctx.save();const k=.35+.25*p;Object.defineProperty(ctx,'globalAlpha',{configurable:true,get(){return GA.get.call(this)/k},set(v){GA.set.call(this,v*k)}});ctx.globalAlpha=1;try{cvDrawDeco(d,now)}finally{delete ctx.globalAlpha;ctx.restore()}})}
-  for(const[j,o]of C.ob){if(o.k!=='g'||!C.seen[j])continue;const p=.5+.5*Math.sin(now/900+j*1.3),cx=cvX(j)*TS+16,cy=(cvY(j)+CVOY)*TS+4;/* 光るきのこのマス（物）も、同じように光る */cvqAt(ctx,cvqObj(cvX(j),cvY(j),1,1),()=>{
-    ctx.save();ctx.globalCompositeOperation='lighter';ctx.globalAlpha=.28+.14*p;ctx.imageSmoothingEnabled=true;ctx.drawImage(cvGlowSpr(SH),cx-46,cy-46,92,92);ctx.restore();ctx.imageSmoothingEnabled=false;
-    ctx.save();const k=.35+.25*p;Object.defineProperty(ctx,'globalAlpha',{configurable:true,get(){return GA.get.call(this)/k},set(v){GA.set.call(this,v*k)}});ctx.globalAlpha=1;try{cvDrawObj(j,o,now)}finally{delete ctx.globalAlpha;ctx.restore()}})}}
+/* 光る物の、色のついた光（3D：あかりの地図のあたたかい光 g3CaveNight の glow に。暗さのあとに足す）。glow(せかいのマス x,y, 半径マス, 色, こさ) */
+function cvGlowLights(glow,now){const C=CV,TH=cvTheme(),SH='#8ef0e0',FLW='#c89cff';
+  for(const d of C.deco||[]){if(!C.seen[d.j]||!cvGlows(d))continue;const p=.5+.5*Math.sin(now/900+d.j*1.7),col=d.k==='crys'?TH.crys[d.v][3]:d.k==='shroom'?SH:d.k==='plant'&&(d.v===3||d.v===15)?FLW:TH.glow,
+    r=d.k==='crys'?56:d.k==='shroom'?46:d.k==='gmoss'?26:34;glow(cvX(d.j)+.5+d.dx/TS,cvY(d.j)+CVOY+.5+(d.dy||0)/TS,r/TS,col,d.k==='shroom'?.28+.14*p:.16+.12*p)}
+  for(const[j,o]of C.ob){if(o.k!=='g'||!C.seen[j])continue;const p=.5+.5*Math.sin(now/900+j*1.3);glow(cvX(j)+.5,cvY(j)+CVOY+.5,46/TS,SH,.28+.14*p)}}/* 光るきのこのマス（物）も */
 function cvCamTo(k){cvqCamTo(k)}/* クォータービュー（iso-cave.js） */
 function caveClamp(look){cam.z=clamp(cam.z,1,2.5);const C=CV;if(!C)return;if(look)C.lookU=performance.now()+CVLOOKMS;/* ドラッグ・ピンチで見回したあいだは、パーティを追わない */
   cvqClamp()}/* 洞窟の外へ行きすぎない（clampCam のかわり） */

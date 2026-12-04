@@ -17,7 +17,7 @@ const CAMDIR=new THREE.Vector3(Math.sin(YAW)*Math.cos(PITCH),Math.sin(PITCH),Mat
 let renderer,scene,cam,sun,terrain,spirits,sprites,fx,cv3,PR=1,VW=1,VH=1,zoom=1;
 const target=new THREE.Vector3(),SUNV=new THREE.Vector3(...SUNDIR).normalize();
 const SUNAZ=(()=>{const l=Math.hypot(SUNDIR[0],SUNDIR[2]);return [SUNDIR[0]/l,SUNDIR[2]/l]})();   /* 日の向き（よこ）：いつも左上から。高さだけ時刻でかえる（light） */
-let rtMain=null,rtA=null,rtB=null,W0=0,H0=0,shadowAt=null,drapeTex=null,drapeCv=null;
+let rtMain=null,rtA=null,rtB=null,W0=0,H0=0,shadowAt=null,drapeTex=null,drapeETex=null;
 const quadGeo=new THREE.PlaneGeometry(2,2),postCam=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
 const VS='varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}';
 const pass=(fs,uniforms)=>{const m=new THREE.ShaderMaterial({uniforms,vertexShader:VS,fragmentShader:fs,depthTest:false,depthWrite:false});const s=new THREE.Scene();s.add(new THREE.Mesh(quadGeo,m));return {m,s}};
@@ -48,9 +48,9 @@ function makePost(){
 }
 function buildSky(){
   const SKYH=[-.62,-.3],g=new THREE.SphereGeometry(150,32,16);
-  const m=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:{uTime:U.time,uSkyL:U.skyL,uSkyT:U.skyT,uSunW:U.sunW,uSunC:U.sunC,uAur:U.aur},
+  const m=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:{uTime:U.time,uSkyL:U.skyL,uSkyT:U.skyT,uSunW:U.sunW,uSunC:U.sunC,uAur:U.aur,uCloudK:U.cloud},
     vertexShader:'varying vec3 vD;void main(){vD=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader:`uniform float uTime,uAur;uniform vec3 uSkyL,uSkyT,uSunW,uSunC;varying vec3 vD;${NOISE}${SKYFX}${AURFX}
+    fragmentShader:`uniform float uTime,uAur,uCloudK;uniform vec3 uSkyL,uSkyT,uSunW,uSunC;varying vec3 vD;${NOISE}${SKYFX}${AURFX}
       void main(){vec3 c=lin(mix(uSkyL,uSkyT,smoothstep(${SKYH[0]},${SKYH[1]},vD.y)));vec2 q=vD.xz/(vD.y+.9);float hf=smoothstep(${SKYH[0]},${SKYH[0]}+.12,vD.y);
         c=mix(c,skCloud(c,q*44.,vD),hf);   /* 雲（glsl-studies volumes 01 の光） */
         if(uAur>0.)c+=ntAur(q*${AUR.h}.*${AUR.scale},uTime)*${AUR.k}*uAur*hf;   /* オーロラ（volumes 13） */
@@ -76,8 +76,9 @@ async function init(){
   const [grass,dirt,cliff,cloth]=await Promise.all([loadTex(TEX.grass,true),loadTex(TEX.dirt,true),loadTex(TEX.cliff,true),loadTex(TEX.cloth,false)]);
   U.mat.value=[cloth];
   terrain=new Terrain(scene,[grass,dirt,cliff]);spirits=new Spirits(scene);await spirits.load(cloth);fx=new Fx(scene,()=>new THREE.Vector3(1,0,0).applyQuaternion(cam.quaternion));sprites=new Sprites(scene);
-  drapeCv=document.createElement('canvas');drapeCv.width=drapeCv.height=4;drapeTex=new THREE.CanvasTexture(drapeCv);drapeTex.colorSpace=THREE.NoColorSpace;drapeTex.magFilter=THREE.NearestFilter;drapeTex.minFilter=THREE.LinearFilter;drapeTex.generateMipmaps=false;
-  terrain.drape={tex:drapeTex,r:new THREE.Vector4(0,0,1,1),on:{value:0}};
+  const dTex=()=>{const c=document.createElement('canvas');c.width=c.height=4;const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.NoColorSpace;t.magFilter=THREE.NearestFilter;t.minFilter=THREE.LinearFilter;t.generateMipmaps=false;return t};
+  drapeTex=dTex();drapeETex=dTex();
+  terrain.drape={tex:drapeTex,etex:drapeETex,r:new THREE.Vector4(0,0,1,1),on:{value:0},eon:{value:0}};
 }
 function size(w,h){VW=w;VH=h;renderer.setSize(w,h,false);cv3.style.width=w+'px';cv3.style.height=h+'px';const sz=renderer.getDrawingBufferSize(new THREE.Vector2());cam.aspect=w/h;
   if(sz.x===W0&&sz.y===H0&&rtMain)return;W0=sz.x;H0=sz.y;for(const r of [rtMain,rtA,rtB])if(r)r.dispose();
@@ -104,8 +105,9 @@ function pick(sx,sy){const {o,d}=rayAt(sx,sy);return terrain.ray(o,d)}
 let world=null;
 function setWorld(m){world=m;terrain.set(m);renderer.shadowMap.needsUpdate=true}
 function dirty(x0,z0,x1,z1,art){if(!world)return;if(art)terrain.artDirty();terrain.update(x0,z0,x1,z1);renderer.shadowMap.needsUpdate=true}
-/* 地面にはる絵：ゲームの点（クォータービューの地面の点）の四角 r=[x0,y0,w,h] に描いたキャンバス */
-function drape(c,r){const D=terrain.drape;if(!c){D.on.value=0;return}if(drapeTex.image!==c){drapeTex.dispose();drapeTex.image=c}drapeTex.needsUpdate=true;D.r.set(r[0],r[1],r[2],r[3]);D.on.value=1}
+/* 地面にはる絵：ゲームの点（クォータービューの地面の点）の四角 r=[x0,y0,w,h] に描いたキャンバス。e：同じ四角の、光る絵（暗さのあとに足す。洞窟の大穴の底のあかりなど。なければ null） */
+function drape(c,r,e){const D=terrain.drape;if(!c){D.on.value=0;D.eon.value=0;return}if(drapeTex.image!==c){drapeTex.dispose();drapeTex.image=c}drapeTex.needsUpdate=true;D.r.set(r[0],r[1],r[2],r[3]);D.on.value=1;
+  if(e){if(drapeETex.image!==e){drapeETex.dispose();drapeETex.image=e}drapeETex.needsUpdate=true;D.eon.value=1}else D.eon.value=0}
 function draw(to,sc,cm){renderer.setRenderTarget(to);renderer.render(sc,cm)}
 function render(now){U.time.value=now/1000;
   U.sunV.value.copy(SUNV).transformDirection(cam.matrixWorldInverse);U.viewInv.value.setFromMatrix4(cam.matrixWorld);
@@ -113,7 +115,7 @@ function render(now){U.time.value=now/1000;
   if(hdOn){blur.m.uniforms.t.value=rtMain.texture;blur.m.uniforms.d.value.set(1/rtA.width,0);draw(rtA,blur.s,postCam);
   blur.m.uniforms.t.value=rtA.texture;blur.m.uniforms.d.value.set(0,1/rtA.height);draw(rtB,blur.s,postCam)}/* HD-2D が切りなら、ぼかし（奥行き・にじみのもと）は作らない */
   draw(null,fin.s,postCam)}
-/* 時間の色と夜と天気。o：{aur（オーロラの夜なら1）, rain（'rain'|'storm'|null。雨の輪。HD-2D が切りでも）, hd・glow（設定の HD-2D・にじみ）, big（見せ場 0〜1）, wx（天気 {k:'rain'|'storm'|'snow', mul:[赤,緑,青] かける色 0〜255}）, sun,amb（[赤,緑,青] 0〜255）, sky（[地平線3つ, 上3つ]）, el（日の高さ 度）, dk（夜の暗さのこさ）, dkc（暗さの色 0〜255）, lm・lw（あかりの地図のキャンバス：のこる暗さ・あたたかい光）, lmr（地図の場所 [x0,z0,はば,おく] マス）} */
+/* 時間の色と夜と天気。o：{cave（洞窟なら true：雲なし）, aur（オーロラの夜なら1）, rain（'rain'|'storm'|null。雨の輪。HD-2D が切りでも）, hd・glow（設定の HD-2D・にじみ）, big（見せ場 0〜1）, wx（天気 {k:'rain'|'storm'|'snow', mul:[赤,緑,青] かける色 0〜255}）, sun,amb（[赤,緑,青] 0〜255）, sky（[地平線3つ, 上3つ]）, el（日の高さ 度）, dk（夜の暗さのこさ）, dkc（暗さの色 0〜255）, lm・lw（あかりの地図のキャンバス：のこる暗さ・あたたかい光）, lmr（地図の場所 [x0,z0,はば,おく] マス）} */
 let lmTex=null,lwTex=null,elNow=null;
 const canTex=c=>{const t=new THREE.CanvasTexture(c);t.magFilter=t.minFilter=THREE.LinearFilter;t.generateMipmaps=false;t.colorSpace=THREE.NoColorSpace;return t};
 function light(o){const v=(u,a,i=0)=>u.value.set(a[i]/255,a[i+1]/255,a[i+2]/255);
@@ -123,12 +125,15 @@ function light(o){const v=(u,a,i=0)=>u.value.set(a[i]/255,a[i+1]/255,a[i+2]/255)
   hdOn=o.hd!==false;const dk=o.dk||0;fin.m.uniforms.uHd.value=hdOn?1:0;fin.m.uniforms.uBloom.value=hdOn&&o.glow!==false?1+.35*(o.big||0):0;fin.m.uniforms.uVig.value=hdOn?GRADE.vig*(1-Math.min(1,dk/.5)*.7):0;/* 四すみ：夜は暗さに合わせてうすく（2Dと同じ） */
   scene.background.setRGB(sk[0]/255,sk[1]/255,sk[2]/255,THREE.SRGBColorSpace);scene.fog.color.copy(scene.background);
   if(elNow===null||Math.abs(o.el-elNow)>.25){elNow=o.el;const e=THREE.MathUtils.degToRad(Math.max(3,o.el)),c=Math.cos(e);SUNV.set(SUNAZ[0]*c,Math.sin(e),SUNAZ[1]*c);U.sunW.value.copy(SUNV);sun.position.copy(sun.target.position).addScaledVector(SUNV,60);renderer.shadowMap.needsUpdate=true}/* 高さがかわったら、かげを作りなおす */
+  U.cloud.value=o.cave?0:1;/* 洞窟：雲のかげ・水にうつる雲はなし */
   U.rain.value=o.rain==='rain'?1:o.rain==='storm'?RAIN.storm:0;U.aur.value=(o.aur||0)*Math.min(1,dk/.5);/* 雨の輪（雪の日はなし）・オーロラ（夜の暗さで出てくる） */
   U.dk.value=o.dk||0;fin.m.uniforms.uRay.value=hdOn&&!W?1-Math.min(1,dk*1.5):0;/* 光の筋：夜・天気の日はなし */
   if(o.dk>0&&o.lm){if(!lmTex||lmTex.image!==o.lm){if(lmTex)lmTex.dispose();lmTex=canTex(o.lm)}if(!lwTex||lwTex.image!==o.lw){if(lwTex)lwTex.dispose();lwTex=canTex(o.lw)}
     lmTex.needsUpdate=lwTex.needsUpdate=true;U.lm.value=lmTex;U.lw.value=lwTex;U.lmr.value.set(...o.lmr);v(U.dkC,o.dkc)}else U.dk.value=0}
 function show(on){if(cv3)cv3.style.display=on?'block':'none'}
 const ready=init().then(()=>{window.R3D.ok=true},e=>{window.R3D.err=String(e&&e.stack||e);console.error(e)});
-window.R3D={ready,K,HSTEP,ISOPT,PAGEW,view,project,plane,pick,setWorld,dirty,drape,render,show,light,
+/* 高さ1マスの点が、画面で同じ所に見える高さ0の地面の点は、x・z とも、いくつ奥（マス）か */
+const camBack=()=>1/(Math.tan(PITCH)*Math.SQRT2);
+window.R3D={ready,K,HSTEP,ISOPT,PAGEW,camBack,view,project,plane,pick,setWorld,dirty,drape,render,show,light,
   spirits:L=>{spirits.set(L);fx&&fx.set(L)},sprites:(Q,r)=>sprites.set(Q,r),raster:()=>sprites.raster,groundH:(x,z)=>terrain.M?terrain.groundH(x,z):0,
   ray:(x,y,z)=>V3.set(x,y,z).sub(cam.position).normalize().clone(),camRight:()=>new THREE.Vector3(1,0,0).applyQuaternion(cam.quaternion),info:()=>renderer.info};

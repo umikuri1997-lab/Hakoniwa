@@ -31,6 +31,7 @@ export const RAIN={cell:2.2,k:.55,rate:.39,storm:1.7};   // 雨の輪：1マス�
 export const SWASH={reach:.12,w:.14,speed:.55,cell:7,film:.3};   // 波うち際：波が引く広さ（水のしるしの数）・あわのはばの単位・1秒にすすむ波の角度・あわのます目（1マスに）・引いたあとの水のうすさ
 export const CLOUD={h:14,g:.64,k:.85,lit:.55};   // 雲：高さ（マス。水にうつる雲と地面の雲のかげは同じ雲）・光の前へ散るつよさ（ヘニエイ・グリーンスタインの g）・水にうつるこさ・日のあたる明るさ
 export const AUR={h:30,scale:.045,k:1.6,glow:.16,green:[.09,1,.42],red:[.9,.12,.3]};   // オーロラ：高さ（マス）・まくの細かさ・水と空のこさ・地面と物がうける光のこさ・下の緑と上のふちの赤（リニア）
+export const CAVEDEEP={h:3*HSTEP,k:.86};   // 洞窟の大穴：この深さ（マス）で、いちばん暗く（明るさを k だけへらす）
 export const BUMP={mat:.012,leaf:.008,ground:.05,soil:.03,light:.35,e:.004};
 // しあげ
 export const DOF={near:.5,far:.8,amt:.4};

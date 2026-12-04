@@ -14,12 +14,13 @@ const isoX=(wx,wy)=>(wx-wy)*IQA,isoY=(wx,wy)=>(wx+wy)*IQB;
 function isoInv(ix,iy){const u=ix/IQA,v=iy/IQB;return{x:(u+v)/2,y:(v-u)/2}}
 const camCX=()=>cam.x+VW/cam.z/2,camCY=()=>cam.y+VH/cam.z/2;
 /* 3Dの描き方（draw-3d.js・js/3d）：G3.on のあいだ、地形・せいれいは3D、ほかの物は、この描き方で描いて3Dの板にする。G3.O：描き方の点のおき場所（板・地面にはる絵を描くとき。ゲームの点 (ax,ay) を、キャンバスの (ox,oy) に） */
-const G3={_on:false,O:null,LM:null,get on(){return this._on&&!(typeof caveOn==='function'&&caveOn())},set on(v){this._on=v}};/* 洞窟（まだ2D）にいるあいだは、いつも 2D の場所の計算 */
+const G3={on:false,O:null,LM:null};/* 洞窟も3D（iso-cave.js の caveRender。高さは draw-3d.js の g3Lv） */
+const G3SMAX=40;/* 3Dで、ゲームの1点が画面の何 px までなら描くか */
 function isoOff(k){if(G3.O){const O=G3.O;return[O.ox-k*O.ax,O.oy-k*O.ay]}const cx=camCX(),cy=camCY();return[dpr*VW/2-k*isoX(cx,cy),dpr*VH/2-k*isoY(cx,cy)]}/* 画面のまん中に、カメラのまん中の点 */
 /* 地面の描き方：せかいの点で描くと、ひし形に */
 function groundTf(c,k){if(G3.LM&&G3.LM.cs.includes(c)){const L=G3.LM;c.setTransform(L.s,0,0,L.s,L.ox,L.oy);return}/* 3Dのあかりの地図（draw-3d.js の g3Night）：上から見たせかいの点で */const O=isoOff(k);c.setTransform(k*IQA,k*IQB,-k*IQA,k*IQB,O[0],O[1])}
 /* 立てる物の描き方：足もとのせかいの点 F（fx,fy）を、画面の点 P（px,py）にうつし、まわりは大きさだけかえて描く */
-function standTf(c,k,fx,fy,px,py){if(G3.on&&!G3.O){const P=g3IsoS(px,py),kk=k/cam.z*P.s;c.setTransform(kk*IQSX,0,0,kk*IQSY,dpr*P.x-kk*IQSX*fx,dpr*P.y-kk*IQSY*fy);return}/* 3D：足もとの点を、3Dのカメラで写した所に */const O=isoOff(k);c.setTransform(k*IQSX,0,0,k*IQSY,k*(px-IQSX*fx)+O[0],k*(py-IQSY*fy)+O[1])}
+function standTf(c,k,fx,fy,px,py){if(G3.on&&!G3.O){const P=g3IsoS(px,py);if(!(P.s>0&&P.s<G3SMAX)){c.setTransform(0,0,0,0,0,0);return}/* カメラのうしろ・すぐ前の点は描かない（画面いっぱいに大きくなる） */const kk=k/cam.z*P.s;c.setTransform(kk*IQSX,0,0,kk*IQSY,dpr*P.x-kk*IQSX*fx,dpr*P.y-kk*IQSY*fy);return}/* 3D：足もとの点を、3Dのカメラで写した所に */const O=isoOff(k);c.setTransform(k*IQSX,0,0,k*IQSY,k*(px-IQSX*fx)+O[0],k*(py-IQSY*fy)+O[1])}
 /* せかいの点 (wx,wy) を足もとにして、立てる形で描く（高さ lv だんの上） */
 function atPt(c,wx,wy,f,lv){if(G3.on&&G3X.gph&&c===ctx){G3X.gq.push({t:1,own:-1,A:{fx:wx,fy:wy,px:isoX(wx,wy),py:isoY(wx,wy)-(lv||0)*IQL},draw:f});return}/* 3D：isoStand と同じ */c.save();standTf(c,dpr*cam.z,wx,wy,isoX(wx,wy),isoY(wx,wy)-(lv||0)*IQL);try{f()}finally{c.restore()}}
 /* 画面の点（CSS の px）とせかいの点 */
@@ -37,7 +38,7 @@ let TAPS=null;/* いまのタップ（画面の点と、地面のせかいの点
 /* 画面に見えている、せかいのマスの四角（ひし形の画面の四すみから） */
 function isoView(){if(G3.on){g3View();const P=[[0,0],[VW,0],[0,VH],[VW,VH]].map(([a,b])=>R3D.plane(a,b)),xs=P.map(p=>p.x),ys=P.map(p=>p.z);return{x0:Math.min(...xs)-1,x1:Math.max(...xs)+1,y0:Math.min(...ys)-1,y1:Math.max(...ys)+1}}const P=[s2w(0,0),s2w(VW,0),s2w(0,VH),s2w(VW,VH)],xs=P.map(p=>p.x/TS),ys=P.map(p=>p.y/TS);return{x0:Math.min(...xs),x1:Math.max(...xs),y0:Math.min(...ys),y1:Math.max(...ys)}}
 /* マス (x,y) が画面に入るか（m：まわりのゆとり、画面の点） */
-function isoCellVis(x,y,m){if(G3.on){if(G3.O)return true;g3View();const P=R3D.project(x+.5,Math.max(0,hiAt(y*W+x))*R3D.HSTEP,y+.5),M=(m+64)*P.s;return P.x>-M&&P.x<VW+M&&P.y>-M-IQL*4*P.s&&P.y<VH+M}const cx=camCX(),cy=camCY(),ix=(isoX((x+.5)*TS,(y+.5)*TS)-isoX(cx,cy))*cam.z,iy=(isoY((x+.5)*TS,(y+.5)*TS)-isoY(cx,cy))*cam.z,M=m*cam.z;return ix>-VW/2-M&&ix<VW/2+M&&iy>-VH/2-M-IQL*4*cam.z&&iy<VH/2+M+IQH*cam.z}
+function isoCellVis(x,y,m){if(G3.on){if(G3.O)return true;g3View();const P=R3D.project(x+.5,(g3Lv(x,y)||0)*R3D.HSTEP,y+.5),M=(m+64)*P.s;return P.x>-M&&P.x<VW+M&&P.y>-M-IQL*4*P.s&&P.y<VH+M}const cx=camCX(),cy=camCY(),ix=(isoX((x+.5)*TS,(y+.5)*TS)-isoX(cx,cy))*cam.z,iy=(isoY((x+.5)*TS,(y+.5)*TS)-isoY(cx,cy))*cam.z,M=m*cam.z;return ix>-VW/2-M&&ix<VW/2+M&&iy>-VH/2-M-IQL*4*cam.z&&iy<VH/2+M+IQH*cam.z}
 /* 高い段のマス（iso-cliff.js）。c は地面の描き方のまま来るので、画面の向きにして描く */
 function isoTile(c,x,y){icScreen(c,()=>icBlock(c,x,y))}
 /* 物（左上のマス (x,y)、大きさ w×h）の、立てる絵の足もと：

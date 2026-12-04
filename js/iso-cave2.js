@@ -1,5 +1,5 @@
 'use strict';
-/* ---------- 洞窟のクォータービューの、かさねる絵（PR7c） ----------
+/* ---------- 洞窟の、かさねる絵（PR7c。3Dでは、地面にはる絵・光る地面の絵・立てた板・上にかさねる物。iso-cave.js の caveRender） ----------
    前の下絵（区画）で描いていた物を、ひし形の描き方でもどす：
    - 大穴：底に、遠くの岩だな（カメラよりおそく動く）・もや・ちり。暗さの上に、底のあかり・光のすじ・のぼる光のつぶ。
      どちらも、大穴の底のひし形（CVQAB だん低い）の中だけ（cvqAbyssPath）。うしろのかべは、あとから上に描く。
@@ -33,29 +33,30 @@ function cvqAbyssDraw(V,now){const C=CV;if(!C.ab.some(v=>v))return;const P=cvqAb
     {/* ちり：ふちから大穴へ、ゆっくり落ちていく */for(let y=V.y0;y<=V.y1;y++)for(let x=V.x0;x<=V.x1;x++){const j=cvJ(x,y);if(!C.ab[j]||!C.seen[j])continue;const h=hash(((j*53+7)>>>0));if(h>.3)continue;
       const Y=y+CVOY,ix=(x-Y)*IQW/2,iy=(x+Y)*IQH/2-cvqH(x,y)*IQL,per=5+h*8,ph=((t+h*per*3)/per)%1;ctx.globalAlpha=Math.sin(ph*Math.PI)*.55;P4('#d8d0c0',Math.round(ix-14+h*28+Math.sin(t*.6+h*20)*3),Math.round(iy-CVQAB*IQL*.6+ph*CVQAB*IQL),1,1)}}})}
 /* 大穴の底のあかり（暗さの上）：ずっと下に、なにかが光っている。カメラより、おそく動く */
-function cvqAbyssLights(V,now){const C=CV;if(!C.ab.some(v=>v))return;const P=cvqAbyssPath(V);if(!P)return;const t=now/1000,G=cvTheme().glow,md=(a,b)=>((a%b)+b)%b,[gx,gy]=cvqScr0(),Hd=VH/cam.z;
+function cvqAbyssLights(V,now){const C=CV;if(!C.ab.some(v=>v))return false;const P=cvqAbyssPath(V);if(!P)return false;const t=now/1000,G=cvTheme().glow,md=(a,b)=>((a%b)+b)%b,[gx,gy]=cvqScr0(),Hd=VH/cam.z;
   cvqScr(ctx,()=>{ctx.clip(P);ctx.globalCompositeOperation='lighter';
     for(let i=0;i<70;i++){const hx=hash(i*97+C.fl*13),hy=hash(i*61+C.fl*7),x=Math.round(gx+md(hx*1400-gx*.2,1400)-200),y=Math.round(gy+md(hy*1000-gy*.2,1000)-150),p=.5+.5*Math.sin(t*(.6+hx)+i*2.1);
       ctx.globalAlpha=.25+.45*p;P4(i%3?G:'#fff6dc',x,y,1,1);if(p>.8){ctx.globalAlpha=.25*p;P4(G,x-1,y,3,1);P4(G,x,y-1,1,3)}}
     for(let i=0;i<4;i++){/* 光のすじ：ずっと上から、大穴の中へ、ななめにさしこむ */const hx=hash(i*37+C.fl*5),x=Math.round(gx+md(hx*900-gx*.15,900)-120),y=gy-20,L=Hd+60,w=14+Math.round(hx*10)*2,p=.5+.5*Math.sin(t*.25+i*1.9);
       for(let r=0;r<L;r+=2){const f=r/L;ctx.globalAlpha=(.035+.03*p)*(1-f*.7);P4('#e8f0ff',Math.round((x+r*.35)/2)*2,y+r,Math.round(w*(1+f*.8)/2)*2,2)}}
     for(let i=0;i<40;i++){/* のぼってくる光のつぶ */const hx=hash(i*53+C.fl*3),hy=hash(i*29+C.fl*11),per=7+hx*6,ph=((t+hy*per)/per)%1,x=Math.round(gx+md(hx*1200-gx*.35,1200)-150+Math.sin(t*.7+i)*3),y=Math.round(gy+Hd+40-ph*(Hd+80));
-      ctx.globalAlpha=Math.sin(ph*Math.PI)*.6;P4(i%4?G:'#ffffff',x,y,1,1)}})}
+      ctx.globalAlpha=Math.sin(ph*Math.PI)*.6;P4(i%4?G:'#ffffff',x,y,1,1)}});return true}
 /* 水の模様が、ゆっくり流れる・光のすじ・きらめき・光のつぶ（水のマスの地面に。1マスずつ、描く順に入れる） */
 function cvqWaterInit(){const C=CV,T=C.tx;if(C.wflow||!T||!T.water)return;const W=T.water,c=document.createElement('canvas');c.width=W.w;c.height=W.h;const g=c.getContext('2d'),d=g.createImageData(W.w,W.h),q=cvRGB(cvTheme().water[4]);
   for(let i=0;i<W.L.length;i++)if(W.L[i]===2){d.data[i*4]=q[0];d.data[i*4+1]=q[1];d.data[i*4+2]=q[2];d.data[i*4+3]=255}g.putImageData(d,0,0);C.wflow=c;C.wpat=ctx.createPattern(c,'repeat')}
-function cvqWaterCell(x,y,now){const C=CV,TH=cvTheme();cvqWaterInit();const t=now/1000,hi=TH.water[4],fo=TH.water[0],j=cvJ(x,y),ox=x*TS,oy=(y+CVOY)*TS,a=hash((j*17+3)>>>0),b=hash((j*29+11)>>>0),fx=Math.floor(t*3)%128,fy=Math.floor(t*1.5)%128;
-  cvqGr(ctx,Math.max(0,cvqLv(j)),()=>{
+/* part：'g' 地面の模様（地面にはる絵）・'s' のぼる光のつぶ（上にかさねる） */
+function cvqWaterCell(x,y,now,part){const C=CV,TH=cvTheme();cvqWaterInit();const t=now/1000,hi=TH.water[4],fo=TH.water[0],j=cvJ(x,y),ox=x*TS,oy=(y+CVOY)*TS,a=hash((j*17+3)>>>0),b=hash((j*29+11)>>>0),fx=Math.floor(t*3)%128,fy=Math.floor(t*1.5)%128;
+  if(part!=='s')cvqGr(ctx,Math.max(0,cvqLv(j)),()=>{
     if(C.wpat){ctx.save();ctx.beginPath();ctx.rect(ox,oy,TS,TS);ctx.clip();ctx.globalAlpha=.14;ctx.translate(fx/2,fy/2);ctx.scale(.5,.5);ctx.fillStyle=C.wpat;ctx.fillRect((ox-fx/2)*2,(oy-fy/2)*2,TS*2,TS*2);ctx.restore()}
     {const p=(t*.15+a)%1;ctx.globalAlpha=.6*Math.sin(p*Math.PI);P4(hi,ox+2+Math.floor((b*18+p*8)/2)*2,oy+8+Math.floor(a*14/2)*2,6,1);ctx.globalAlpha=1}
     {const p=(t*.45+a*7)%3;if(p<1){const s=p<.5?p*2:2-p*2,cx=ox+4+Math.floor(b*22),cy=oy+4+Math.floor(a*22);ctx.globalAlpha=s;P4(fo,cx,cy,1,1);if(s>.5){P4(fo,cx-1,cy,3,1);P4(fo,cx,cy-1,1,3)}if(s>.85){P4(hi,cx-2,cy,5,1);P4(hi,cx,cy-2,1,5);P4(fo,cx,cy,1,1)}ctx.globalAlpha=1}}});
-  if(a<.35)cvqAt(ctx,cvqObj(x,y,1,1),()=>{/* 光のつぶ：水面からゆっくりのぼって、きえる */const p=(t*.18+b)%1,cx=ox+6+Math.floor(a*50)%20+Math.round(Math.sin(t*1.3+b*9)*2),cy=oy+TS-8-Math.floor(p*30);ctx.globalAlpha=Math.sin(p*Math.PI)*.9;P4(hi,cx,cy,1,1);if(p>.2&&p<.7)P4(fo,cx,cy-1,1,1);ctx.globalAlpha=1})}
-/* しずく：落ちる所に立てて、天井から落ちる。水なら輪（地面に）、床ならはねる。落ちたときに音 */
-function cvqDrips(now){const C=CV,fo=cvTheme().water[0];C.drips=C.drips.filter(d=>now-d.t0<1100);
+  if(part!=='g'&&a<.35)cvqAt(ctx,cvqObj(x,y,1,1),()=>{/* 光のつぶ：水面からゆっくりのぼって、きえる */const p=(t*.18+b)%1,cx=ox+6+Math.floor(a*50)%20+Math.round(Math.sin(t*1.3+b*9)*2),cy=oy+TS-8-Math.floor(p*30);ctx.globalAlpha=Math.sin(p*Math.PI)*.9;P4(hi,cx,cy,1,1);if(p>.2&&p<.7)P4(fo,cx,cy-1,1,1);ctx.globalAlpha=1})}
+/* しずく：落ちる所に立てて、天井から落ちる。水なら輪（地面に）、床ならはねる。落ちたときに音。part：'g' 水の輪（地面にはる絵）・'s' 落ちるしずく・はね（上にかさねる） */
+function cvqDrips(now,part){const C=CV,fo=cvTheme().water[0];if(part!=='g')C.drips=C.drips.filter(d=>now-d.t0<1100);
   for(const d of C.drips){const u=now-d.t0,px=d.x*TS,py=(d.y+CVOY)*TS;
-    if(u<320){cvqAt(ctx,cvqPt(px,py),()=>P4('#bfe3f5',px,py-(1-u/320)*(1-u/320)*70-2,1,3));continue}if(!d.s){d.s=1;if(typeof sfxAt==='function')sfxAt('cavedrip',d.x,d.y+CVOY)}
-    const q=(u-320)/780;if(d.w)cvqGr(ctx,cvqLvAt(px,py),()=>{ctx.globalAlpha=(1-q)*.8;const r=2+q*9;for(let i=0;i<10;i++){const an=i/10*6.283;P4(fo,px+Math.cos(an)*r,py+Math.sin(an)*r,1,1)}ctx.globalAlpha=1});
-    else cvqAt(ctx,cvqPt(px,py),()=>{ctx.globalAlpha=(1-q)*.8;P4('#bfe3f5',px-2-q*3,py-q*4,1,1);P4('#bfe3f5',px+2+q*3,py-q*4,1,1);P4('#6f8f9e',px-1,py,3,1);ctx.globalAlpha=1})}}
+    if(u<320){if(part!=='g')cvqAt(ctx,cvqPt(px,py),()=>P4('#bfe3f5',px,py-(1-u/320)*(1-u/320)*70-2,1,3));continue}if(!d.s&&part!=='g'){d.s=1;if(typeof sfxAt==='function')sfxAt('cavedrip',d.x,d.y+CVOY)}
+    const q=(u-320)/780;if(d.w){if(part!=='s')cvqGr(ctx,cvqLvAt(px,py),()=>{ctx.globalAlpha=(1-q)*.8;const r=2+q*9;for(let i=0;i<10;i++){const an=i/10*6.283;P4(fo,px+Math.cos(an)*r,py+Math.sin(an)*r,1,1)}ctx.globalAlpha=1})}
+    else if(part!=='g')cvqAt(ctx,cvqPt(px,py),()=>{ctx.globalAlpha=(1-q)*.8;P4('#bfe3f5',px-2-q*3,py-q*4,1,1);P4('#bfe3f5',px+2+q*3,py-q*4,1,1);P4('#6f8f9e',px-1,py,3,1);ctx.globalAlpha=1})}}
 /* 水のうつりこみ：水のそば（手前の3マスまでに水）の物・かざり・せいれい・コワイノを、足もとで上下さかさに、水のひし形の中に、うすく */
 function cvqReflect(V,now){const C=CV;const P=cvqWaterPath(V);if(!P)return;
   const nearW=(x,y)=>{for(let d=1;d<=3;d++)for(const[a,b]of[[x,y+d],[x+d,y],[x+d,y+d]])if(cvqIn(a,b)&&C.wt[cvJ(a,b)])return true;return false},L=[];
