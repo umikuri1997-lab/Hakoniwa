@@ -9,10 +9,10 @@ const GRAV = 28, JUMPV = 8.6, WALK = 4.3, SWIM = 2.2;   // 重さ・ジャンプ
 const PW = 0.3, PH = 1.8, EYE = 1.62;    // 体の半はば・高さ・目の高さ
 const SAVEKEY = 'hkcraft1';
 
-// ブロック：top/side/bot は面の絵（craft/tex/*.png）。t はほるのにかかる秒。
+// ブロック：top/side/bot は面の絵（craft/tex/*.png）。t はほるのにかかる秒。drop はほったときにもらう物（ないときは同じ物）。
 const BL = [
   null,
-  {n: '草', top: 'grass', side: 'grass_side', bot: 'dirt', t: 0.45},
+  {n: '草', top: 'grass', side: 'grass_side', bot: 'dirt', t: 0.45, drop: 2},
   {n: '土', all: 'dirt', t: 0.4},
   {n: '石', all: 'granite', t: 1.2},
   {n: '石だたみ', all: 'cobble', t: 1.2},
@@ -28,7 +28,18 @@ const BL = [
   {n: 'じゅうたん', all: 'carpet', t: 0.3},
   {n: '水', all: 'water', water: true, t: 0},
 ];
-const GRASS = 1, DIRT = 2, STONE = 3, PATH = 6, LOG = 9, LEAF = 10, WATER = 15;
+const GRASS = 1, DIRT = 2, STONE = 3, GRAVEL = 5, PATH = 6, DRY = 7, LOG = 9, LEAF = 10, WATER = 15;
+const STACK = 64;                        // ひとまとめの数
+const SLOTS = 36;                        // もちもののマス（はじめの9つが下のバー）
+// レシピ：in＝いる物と数、out＝できる物と数
+const RECIPES = [
+  {in: [[LOG, 1]], out: [8, 4]},
+  {in: [[STONE, 1]], out: [4, 1]},
+  {in: [[4, 4]], out: [12, 4]},
+  {in: [[8, 4]], out: [13, 4]},
+  {in: [[DRY, 4]], out: [11, 2]},
+  {in: [[LEAF, 4]], out: [14, 1]},
+];
 const opaque = id => id > 0 && !BL[id].cut && !BL[id].water;
 const solid = id => id > 0 && !BL[id].water;
 
@@ -64,10 +75,12 @@ function generate(seed) {
   for (let z = 0; z < W; z++) for (let x = 0; x < W; x++) {
     const h = hm[z * W + x];
     const beach = h <= SEA + 1;
+    const dry = fbm(x / 30, z / 30, seed + 50) > 0.6;   // かわいた土の野原
     for (let y = 0; y <= h; y++) {
       let id = STONE;
-      if (y === h) id = beach ? PATH : GRASS;
-      else if (y >= h - 3) id = beach ? PATH : DIRT;
+      if (y === h) id = beach ? PATH : dry ? DRY : GRASS;
+      else if (y >= h - 3) id = beach ? PATH : dry ? DRY : DIRT;
+      else if (vnoise(x / 5 + y * 3.1, z / 5, seed + 33) > 0.8) id = GRAVEL;   // 石の中の砂利のかたまり
       world[idx(x, y, z)] = id;
     }
     for (let y = h + 1; y <= SEA; y++) world[idx(x, y, z)] = WATER;
@@ -102,7 +115,7 @@ function load() {
 }
 function save() {
   saveT = 0;
-  try { localStorage.setItem(SAVEKEY, JSON.stringify({seed, edits, p: [pl.x, pl.y, pl.z, yaw, pitch], bar: hot})); } catch (e) { /* いっぱいのときは、のこせない */ }
+  try { localStorage.setItem(SAVEKEY, JSON.stringify({seed, edits, p: [pl.x, pl.y, pl.z, yaw, pitch], inv})); } catch (e) { /* いっぱいのときは、のこせない */ }
 }
 
 // ---- 3D ----
@@ -330,12 +343,16 @@ function place() {
   if (!inW(x, y, z)) return;
   const cur = get(x, y, z);
   if (cur && !BL[cur].water) return;
-  const id = hot[sel];
+  const it = inv[sel];
+  if (!it) return;
+  const id = it.id;
   if (solid(id)) {
     // 自分の体に重なる所には置かない
     if (x + 1 > pl.x - PW && x < pl.x + PW && z + 1 > pl.z - PW && z < pl.z + PW && y + 1 > pl.y && y < pl.y + PH) return;
   }
   setBlock(x, y, z, id);
+  if (--it.n <= 0) inv[sel] = null;
+  drawBar();
 }
 function digStep(dt) {
   if (!digging || !aim || aim.y === 0) { digT = 0; prog.style.display = 'none'; return; }
@@ -348,14 +365,36 @@ function digStep(dt) {
   if (digT >= need) {
     // まわりに水があれば、ほった所に水が入る
     const wet = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, -1]].some(d => get(aim.x + d[0], aim.y + d[1], aim.z + d[2]) === WATER);
+    const got = get(aim.x, aim.y, aim.z);
     setBlock(aim.x, aim.y, aim.z, wet ? WATER : 0);
+    addItem(BL[got].drop || got, 1);
+    drawBar();
     digT = 0; digKey = '';
     aim = ray();
   }
 }
 
 // ---- 下のバー・もちもの ----
-let hot = [1, 2, 3, 4, 8, 9, 10, 11, 15], sel = 0;
+let inv = new Array(SLOTS).fill(null), sel = 0;
+const count = id => inv.reduce((a, it) => a + (it && it.id === id ? it.n : 0), 0);
+// 入れる：同じ物のまとまりにつめてから、あいたマスへ。入りきらなかった数をかえす
+function addItem(id, n) {
+  for (const it of inv) if (n > 0 && it && it.id === id && it.n < STACK) { const k = Math.min(n, STACK - it.n); it.n += k; n -= k; }
+  for (let i = 0; i < SLOTS && n > 0; i++) if (!inv[i]) { const k = Math.min(n, STACK); inv[i] = {id, n: k}; n -= k; }
+  return n;
+}
+function removeItem(id, n) {
+  for (let i = SLOTS - 1; i >= 0 && n > 0; i--) { const it = inv[i]; if (it && it.id === id) { const k = Math.min(n, it.n); it.n -= k; n -= k; if (!it.n) inv[i] = null; } }
+}
+// 作る：たりるか・入るかをたしかめてから、まとめてへらして入れる
+function craft(r) {
+  if (r.in.some(([id, n]) => count(id) < n)) return 'lack';
+  const save0 = inv.map(it => it && {...it});
+  for (const [id, n] of r.in) removeItem(id, n);
+  if (addItem(r.out[0], r.out[1]) > 0) { inv = save0; return 'full'; }
+  saveT = saveT || 1;
+  return 'ok';
+}
 const iconCache = {};
 function icon(id) {
   if (iconCache[id]) return iconCache[id];
@@ -375,36 +414,81 @@ function icon(id) {
   return (iconCache[id] = c);
 }
 function iconCopy(id) { const s = icon(id), c = document.createElement('canvas'); c.width = c.height = 36; c.getContext('2d').drawImage(s, 0, 0); return c; }
+function slotEl(it, on) {
+  const d = document.createElement('div');
+  d.className = 'slot' + (on ? ' on' : '');
+  if (it) {
+    d.appendChild(iconCopy(it.id));
+    const n = document.createElement('span'); n.className = 'cnt'; n.textContent = it.n; d.appendChild(n);
+  }
+  return d;
+}
 const bar = $('bar');
 function drawBar() {
   bar.innerHTML = '';
-  hot.forEach((id, i) => {
-    const d = document.createElement('div');
-    d.className = 'slot' + (i === sel ? ' on' : '');
-    d.appendChild(iconCopy(id));
+  for (let i = 0; i < 9; i++) {
+    const d = slotEl(inv[i], i === sel);
     d.addEventListener('pointerdown', e => { e.stopPropagation(); sel = i; drawBar(); });
     bar.appendChild(d);
-  });
+  }
   hudText();
+  if ($('bag').style.display === 'flex') drawBag();
 }
-function openBag() {
+// もちもの：マスをタップしてえらび、べつのマスをタップすると入れかわる
+let pick = -1;
+function drawBag() {
   const grid = $('grid');
   grid.innerHTML = '';
-  BL.forEach((b, id) => {
-    if (!b) return;
-    const bt = document.createElement('button');
-    bt.appendChild(iconCopy(id));
-    bt.appendChild(document.createTextNode(b.n));
-    bt.onclick = () => { hot[sel] = id; drawBar(); closeSheet('bag'); };
-    grid.appendChild(bt);
+  inv.forEach((it, i) => {
+    const d = slotEl(it, i === pick);
+    if (i < 9) d.classList.add('hb');
+    d.onclick = () => {
+      if (pick < 0) { if (it) pick = i; }
+      else { [inv[pick], inv[i]] = [inv[i], inv[pick]]; pick = -1; saveT = saveT || 1; }
+      drawBar();
+    };
+    grid.appendChild(d);
   });
-  openSheet('bag');
+  $('pickName').textContent = pick >= 0 && inv[pick] ? BL[inv[pick].id].n + '（' + inv[pick].n + '）' : '';
+  // レシピ：いる物を1つでも持っていたら出す
+  const rl = $('recipes');
+  rl.innerHTML = '';
+  const shown = RECIPES.filter(r => r.in.some(([id]) => count(id) > 0));
+  if (!shown.length) { rl.innerHTML = '<p>ブロックをほると、作れる物が出ます。</p>'; return; }
+  for (const r of shown) {
+    const row = document.createElement('div'); row.className = 'rc';
+    row.appendChild(iconCopy(r.out[0]));
+    const t = document.createElement('div');
+    t.innerHTML = '<b>' + BL[r.out[0]].n + '（' + r.out[1] + '）</b><br>' + r.in.map(([id, n]) => {
+      const have = count(id);
+      return '<span' + (have < n ? ' class="lack"' : '') + '>' + BL[id].n + '（' + have + '/' + n + '）</span>';
+    }).join('　');
+    row.appendChild(t);
+    const bt = document.createElement('button');
+    bt.textContent = 'つくる';
+    if (r.in.some(([id, n]) => count(id) < n)) bt.classList.add('lackb');
+    bt.onclick = () => {
+      const res = craft(r);
+      if (res === 'lack') toast('素材が足りません');
+      else if (res === 'full') toast('もちものがいっぱいです');
+      drawBar();
+    };
+    row.appendChild(bt);
+    rl.appendChild(row);
+  }
 }
+let toastT = 0;
+function toast(msg) {
+  const el = $('toast'); el.textContent = msg; el.style.display = 'block';
+  clearTimeout(toastT); toastT = setTimeout(() => { el.style.display = 'none'; }, 1600);
+}
+function openBag() { pick = -1; openSheet('bag'); drawBag(); }
 
 // ---- 画面の文 ----
 const touchUI = matchMedia('(pointer:coarse)').matches;
 function hudText() {
-  $('hud').innerHTML = '<b>' + BL[hot[sel]].n + '</b><br>' + (touchUI ? '長おし：ほる ／ タップ：置く' : '左クリック長おし：ほる ／ 右クリック：置く');
+  const it = inv[sel];
+  $('hud').innerHTML = '<b>' + (it ? BL[it.id].n + '（' + it.n + '）' : 'なにもない') + '</b><br>' + (touchUI ? '長おし：ほる ／ タップ：置く' : '左クリック長おし：ほる ／ 右クリック：置く');
 }
 $('howPc').style.display = touchUI ? 'none' : '';
 $('howTouch').style.display = touchUI ? '' : 'none';
@@ -556,10 +640,10 @@ async function boot() {
   await loadTex();
   for (let cz = 0; cz < NC; cz++) for (let cx = 0; cx < NC; cx++) buildChunk(cx, cz);
   if (d && d.p) { [pl.x, pl.y, pl.z, yaw, pitch] = d.p; if (hitsAt(pl.x, pl.y, pl.z)) spawn(); } else spawn();
-  if (d && Array.isArray(d.bar) && d.bar.length === 9 && d.bar.every(i => BL[i])) hot = d.bar;
+  if (d && Array.isArray(d.inv) && d.inv.length === SLOTS) inv = d.inv;
   resize();
   drawBar();
-  window.CRAFT = {get, setBlock, pl, ray, chunks, world, look};   // たしかめ用
+  window.CRAFT = {get, setBlock, pl, ray, chunks, world, look, get inv() { return inv; }, addItem, craft, RECIPES, digAt: (x, y, z) => { const got = get(x, y, z); setBlock(x, y, z, 0); addItem(BL[got].drop || got, 1); drawBar(); }};   // たしかめ用
   requestAnimationFrame(frame);
 }
 boot().catch(showErr);

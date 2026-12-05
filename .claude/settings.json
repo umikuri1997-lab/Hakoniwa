@@ -3,7 +3,9 @@
     "allow": [
       "Bash(npx @typeonce/ritmo-tools:*)",
       "Bash(npx -y @typeonce/ritmo-tools:*)",
-      "Bash(npx --yes @typeonce/ritmo-tools:*)"
+      "Bash(npx --yes @typeonce/ritmo-tools:*)",
+      "Bash(gh api -X PUT repos/umikuri1997-lab/hakoniwa/pulls/*/merge *)",
+      "Bash(gh api -X POST repos/umikuri1997-lab/hakoniwa/pulls/*/ccr/ready_for_review*)"
     ]
   },
   "hooks": {
