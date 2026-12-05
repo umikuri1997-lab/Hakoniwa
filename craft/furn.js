@@ -1,0 +1,202 @@
+// はこにわクラフトの家具：形（はこにわぐらしの3Dの設計図。tools/craft/make_furn.py が craft/furn/<id>.json に書き出す）・置く・こわす・箱と材料置き場・せいれいへの依頼。
+// 家具は、せいれいの大きさ（1ブロック＝ゲームの1マス。持ち主がえらんだ）。数字は、はこにわぐらし（js/data.js の BL・js/boxes.js・js/proc.js）と同じ実数。
+import * as THREE from 'three';
+
+// 家具：n 名前・sz 置くマス（よこ,おく）・mat 素材（wood＝丸太・stone＝石のブロック。ほかは素材の物）・min せいれいが作る時間（時計の分。ゲームの time÷1.5）
+//   box 箱のわくの数・ui タップしたときの画面・sit/sleep せいれいの使い方（あとのPR）・fixed こわせない・hand 作業台なしで作れる
+export const FURN = {
+  wbench: {n: '作業台', mat: {wood: 8, stone: 2}, min: 53, ui: 'bench', hand: true},
+  crate: {n: '木箱', mat: {wood: 8}, min: 53, box: 10, ui: 'box'},
+  taru: {n: 'たる', mat: {wood: 8}, min: 53, box: 7, ui: 'box'},
+  loom: {n: 'はたおり機', mat: {wood: 6}, min: 53, ui: 'loom'},
+  bed: {n: 'ベッド', mat: {wood: 6, nuno: 1}, min: 133},
+  chair: {n: 'いす', mat: {wood: 3}, min: 40},
+  table: {n: '食卓', mat: {wood: 8}, min: 60},
+  stool: {n: '木のスツール', mat: {wood: 1, eda: 2}, min: 40},
+  bench: {n: 'ベンチ', sz: [2, 1], mat: {wood: 5}, min: 67},
+  campfire: {n: 'たき火', mat: {wood: 3, eda: 8, stone: 8}, min: 107, light: {c: 0xffa040, i: 2.2, d: 7, y: 0.5}},
+  torch: {n: 'たいまつ', mat: {eda: 3}, min: 67, light: {c: 0xffb050, i: 1.4, d: 5, y: 0.75}},
+  matyard: {n: '材料置き場', box: Infinity, ui: 'box', fixed: true},
+};
+export const BOXSTACK = 99;              // 箱の1つのわくに入る数（ゲームの STACK）
+export const ORDERMAX = 3;               // 作業台1つに、たのめる数（ゲームの依頼ボード）
+// はたおり機：草3こで布1こ。せいれいが1こおるのに40分（時計の分）。風のせいれいがおる（いなければ、だれでも）。10こまでたのめる
+export const LOOM = {grass: ['shina', 'kasa', 'funba'], n: 3, min: 40, el: 'wind', cap: 10};   // cap：たのめる数
+const FURNTIME = 0.6;                    // 自分が家具をこわす（しまう）のにかかる秒
+const ICONPX = 144;                      // アイコンを描く大きさ（px。72にちぢめる）
+const GRAINK = 0.55;                     // はる絵（木目・石など）の明るさのちがいの強さ
+
+export function makeFurn(c) {
+  // c：scene・renderer・ID（素材の名前 → もちものの番号：wood・stone・eda・shina・kasa・funba・nuno）・itemOf（家具の id → もちものの番号）
+  //    get・solid・save()・plants（草のかたち）・hourAt・time()・sfx(名前,大きさ,高さ)・fx
+  const {scene} = c;
+  const data = {}, geos = {};
+  const grain = new THREE.TextureLoader().load('tex/fgrain.png');
+  grain.wrapS = grain.wrapT = THREE.RepeatWrapping; grain.colorSpace = THREE.NoColorSpace; grain.anisotropy = 4;
+  // 色は頂点の色、木目などは、場所から3つの向きの面にはる（はる絵の番号 aK：1 木目・2 石・3 しっくい・4 金属・5 木の皮）
+  const mat = new THREE.MeshLambertMaterial({vertexColors: true});
+  mat.onBeforeCompile = sh => {
+    sh.uniforms.uGrain = {value: grain};
+    sh.vertexShader = 'attribute float aK;varying float vK;varying vec3 vP;varying vec3 vN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvK=aK;vP=position;vN=normal;');
+    sh.fragmentShader = 'uniform sampler2D uGrain;varying float vK;varying vec3 vP;varying vec3 vN;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      {float k=mod(vK,10.);if(k>.5){vec3 a=abs(vN);float sc=k>1.5&&k<2.5?1.:.5;vec2 uv=a.x>a.y&&a.x>a.z?vP.zy:a.y>a.z?vP.xz:vP.xy;vec4 t=texture2D(uGrain,uv*sc);
+       float g=k<1.5||k>4.5?t.r:k<2.5?t.g:k<3.5?t.b:t.a;diffuseColor.rgb*=1.+(g-.5)*${GRAINK.toFixed(2)};}}`);
+  };
+  async function load() {
+    await Promise.all(Object.keys(FURN).map(async id => {
+      const d = await (await fetch('furn/' + id + '.json')).json();
+      const n = d.c.length, P = new Float32Array(n * 9), C = new Float32Array(n * 9), K = new Float32Array(n * 3), col = new THREE.Color();
+      for (let i = 0; i < n * 9; i++) P[i] = d.v[i] / 1000;
+      for (let t = 0; t < n; t++) {
+        const p = d.p[d.c[t]]; col.setRGB(p[0] / 255, p[1] / 255, p[2] / 255, THREE.SRGBColorSpace);
+        for (let v = 0; v < 3; v++) { C.set([col.r, col.g, col.b], t * 9 + v * 3); K[t * 3 + v] = p[3]; }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('color', new THREE.BufferAttribute(C, 3)); g.setAttribute('aK', new THREE.BufferAttribute(K, 1));
+      g.computeVertexNormals(); g.computeBoundingBox();
+      geos[id] = g; data[id] = {h: g.boundingBox.max.y};
+    }));
+  }
+  const szOf = id => FURN[id].sz || [1, 1];
+  const height = id => data[id] ? data[id].h : 1;
+
+  // ---- 置いた家具 ----
+  const list = [], at = new Map();       // 置いた物のならび・マス（x,y,z の文字）→ 物
+  const key = (x, y, z) => x + ',' + y + ',' + z;
+  // 向き r：0 正面が南・1 東・2 北・3 西。2×1 は、r が 0・2 なら東へ、1・3 なら南へのびる
+  function cellsOf(id, x, y, z, r) {
+    const [w, d] = szOf(id), out = [];
+    const W = r % 2 ? d : w, D = r % 2 ? w : d;
+    for (let i = 0; i < W; i++) for (let j = 0; j < D; j++) out.push([x + i, y, z + j]);
+    return out;
+  }
+  function meshOf(id) {
+    const m = new THREE.Mesh(geos[id], mat); m.castShadow = m.receiveShadow = true; return m;
+  }
+  function add(id, x, y, z, r, box) {
+    const o = {id, x, y, z, r, cells: cellsOf(id, x, y, z, r), box: box || (FURN[id].box ? {} : null), g: new THREE.Group()};
+    const [w, d] = szOf(id), W = r % 2 ? d : w, D = r % 2 ? w : d;
+    const m = meshOf(id); m.position.set(-w / 2, 0, -d / 2); o.g.add(m);
+    o.g.position.set(x + W / 2, y, z + D / 2); o.g.rotation.y = r * Math.PI / 2;
+    const L = FURN[id].light;
+    if (L) { const p = new THREE.PointLight(L.c, L.i, L.d, 2); p.position.set(0, L.y, 0); o.g.add(p); o.light = p; }
+    scene.add(o.g);
+    list.push(o); for (const q of o.cells) at.set(key(...q), o);
+    return o;
+  }
+  function remove(o) {
+    scene.remove(o.g); list.splice(list.indexOf(o), 1); for (const q of o.cells) at.delete(key(...q));
+    for (const od of orders.filter(od => od.at === o)) cancel(od);
+  }
+  const furnAt = (x, y, z) => at.get(key(x, y, z)) || null;
+  // 置けるか：どのマスもあいていて、下がブロック
+  function canPut(id, x, y, z, r) {
+    return cellsOf(id, x, y, z, r).every(([a, b, d]) => !c.solid(c.get(a, b, d)) && c.get(a, b, d) !== c.WATER && c.solid(c.get(a, b - 1, d)) && !furnAt(a, b, d));
+  }
+
+  // ---- 箱と材料置き場（BOX：わくの数×BOXSTACK。1つのわくに1しゅるい） ----
+  const stores = () => list.filter(o => o.box);
+  const boxHas = (o, it) => o.box[it] || 0;
+  const slotsUsed = o => Object.values(o.box).reduce((a, n) => a + Math.ceil(n / BOXSTACK), 0);
+  function room(o, it) {
+    const cap = FURN[o.id].box; if (cap === Infinity) return Infinity;
+    const part = boxHas(o, it) % BOXSTACK ? BOXSTACK - boxHas(o, it) % BOXSTACK : 0;
+    return Math.max(0, cap - slotsUsed(o)) * BOXSTACK + part;
+  }
+  const stTotal = it => stores().reduce((a, o) => a + boxHas(o, it), 0);
+  function boxPut(o, it, n) { const k = Math.min(n, room(o, it)); if (k > 0) o.box[it] = boxHas(o, it) + k; return n - k; }
+  function boxTake(o, it, n) { const k = Math.min(n, boxHas(o, it)); if (k > 0) { o.box[it] -= k; if (!o.box[it]) delete o.box[it]; } return k; }
+  // しまう：近い箱から。入らなければ材料置き場（いつも入る）
+  function stPut(it, n, near) {
+    const L = stores().filter(o => o.id !== 'matyard');
+    if (near) L.sort((a, b) => Math.hypot(a.x - near.x, a.z - near.z) - Math.hypot(b.x - near.x, b.z - near.z));
+    for (const o of L) if ((n = boxPut(o, it, n)) <= 0) break;
+    if (n > 0) { const y = yard(); if (y) n = boxPut(y, it, n); }
+    c.save();
+    return n;
+  }
+  // とり出す：材料置き場から先に（箱にしまった物は、あとにのこす）
+  function stTake(it, n) {
+    const L = stores().sort((a, b) => (b.id === 'matyard') - (a.id === 'matyard'));
+    let got = 0; for (const o of L) { got += boxTake(o, it, n - got); if (got >= n) break; }
+    c.save(); return got;
+  }
+  const yard = () => list.find(o => o.id === 'matyard');
+  // いちばん近い、しまえる所（せいれいが運ぶ先）。入らない箱はのぞく
+  function storeNear(p, it) {
+    let best = null, bd = 1e9;
+    for (const o of stores()) { if (room(o, it) <= 0) continue; const d = Math.hypot(o.x + 0.5 - p.x, o.z + 0.5 - p.z) + (o.id === 'matyard' ? 6 : 0); if (d < bd) { bd = d; best = o; } }
+    return best;
+  }
+
+  // ---- せいれいへの依頼：作業台（家具）・はたおり機（布）。素材は、たのんだときに、もちもの → しまった所からとる ----
+  const orders = [];                     // {k（家具の id か 'nuno'）, at（作業台・はたおり機）, use（とった素材）, done（時計の分）, who}
+  function cancel(od) {
+    orders.splice(orders.indexOf(od), 1);
+    for (const it in od.use) { const left = c.give(it, od.use[it]); if (left) stPut(it, left, od.at); }
+    if (od.who) od.who.order = null;
+    c.save();
+  }
+  const ordersAt = o => orders.filter(od => od.at === o);
+  // まだ手のついていない依頼（その子が作れる物）
+  function orderFor(s) {
+    const L = orders.filter(od => !od.who && list.includes(od.at));
+    return L.find(od => od.k !== 'nuno' || s.el === LOOM.el || !c.hasEl(LOOM.el)) || null;
+  }
+  const needMin = od => od.k === 'nuno' ? LOOM.min : FURN[od.k].min;
+
+  // ---- セーブ ----
+  function dump() { return {f: list.map(o => [o.id, o.x, o.y, o.z, o.r, o.box]), o: orders.map(od => [od.k, list.indexOf(od.at), od.use, od.done])}; }
+  function restore(d) {
+    if (!d) return;
+    for (const [id, x, y, z, r, box] of d.f || []) if (FURN[id]) add(id, x, y, z, r, box);
+    for (const [k, i, use, done] of d.o || []) if (list[i]) orders.push({k, at: list[i], use, done, who: null});
+  }
+
+  // ---- アイコン（3Dの形を、ななめ上から描く。ドットにしない） ----
+  const iconScene = new THREE.Scene(), iconCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 50);
+  iconScene.add(new THREE.HemisphereLight(0xffffff, 0x8a7a66, 1.6));
+  const iconSun = new THREE.DirectionalLight(0xfff4e0, 2.2); iconSun.position.set(-1, 2, 1.5); iconScene.add(iconSun);
+  const rt = new THREE.WebGLRenderTarget(ICONPX, ICONPX, {samples: 4, colorSpace: THREE.SRGBColorSpace});
+  const px = new Uint8Array(ICONPX * ICONPX * 4);
+  // obj を、まん中に入るように描いて、72×72 のキャンバスにする
+  function iconOf(obj) {
+    const box = new THREE.Box3().setFromObject(obj), ctr = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3());
+    const R = Math.max(sz.x, sz.y, sz.z) * 0.62;
+    iconCam.left = iconCam.bottom = -R; iconCam.right = iconCam.top = R; iconCam.updateProjectionMatrix();
+    iconCam.position.copy(ctr).add(new THREE.Vector3(1.2, 1.0, 1.6).normalize().multiplyScalar(20)); iconCam.lookAt(ctr);
+    iconScene.add(obj);
+    const r = c.renderer, prev = r.getRenderTarget(), pc = r.getClearAlpha();
+    r.setRenderTarget(rt); r.setClearColor(0x000000, 0); r.clear(); r.render(iconScene, iconCam);
+    r.readRenderTargetPixels(rt, 0, 0, ICONPX, ICONPX, px);
+    r.setRenderTarget(prev); r.setClearAlpha(pc);
+    iconScene.remove(obj);
+    const cv = document.createElement('canvas'); cv.width = cv.height = ICONPX;
+    const im = new ImageData(ICONPX, ICONPX);
+    for (let y = 0; y < ICONPX; y++) im.data.set(px.subarray((ICONPX - 1 - y) * ICONPX * 4, (ICONPX - y) * ICONPX * 4), y * ICONPX * 4);   // 上下を直す
+    cv.getContext('2d').putImageData(im, 0, 0);
+    const out = document.createElement('canvas'); out.width = out.height = 72;
+    const g = out.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(cv, 0, 0, 72, 72);
+    return out;
+  }
+  // 素材の物の形（手に持つ・落ちた物・アイコン）
+  const EDA = 0x8a6440, NUNO = 0xeeeadb;
+  function itemModel(it) {
+    if (FURN[it]) { const g = new THREE.Group(), m = meshOf(it), [w, d] = szOf(it); m.position.set(-w / 2, 0, -d / 2); g.add(m); return g; }
+    const g = new THREE.Group();
+    if (it === 'eda') {
+      const M = new THREE.MeshLambertMaterial({color: EDA});
+      const st = (x, y, z, l, r, rx, rz) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.8, r, l, 7), M); m.position.set(x, y, z); m.rotation.set(rx, 0, rz); g.add(m); };
+      st(0, 0.06, 0, 0.9, 0.035, 0, 1.45); st(0.18, 0.13, 0, 0.32, 0.022, 0, 0.6); st(-0.12, 0.1, 0.04, 0.26, 0.018, 0.4, -0.7);
+    } else if (it === 'nuno') {
+      const M = new THREE.MeshLambertMaterial({color: NUNO});
+      for (let i = 0; i < 3; i++) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.62 - i * 0.03, 0.07, 0.42), M); m.position.y = 0.035 + i * 0.075; m.rotation.y = i * 0.05; g.add(m); }
+    } else {
+      const k = {shina: 'weed0g', kasa: 'weed0k', funba: 'weedc'}[it], P = c.plants[k];
+      if (P) for (const p of P) g.add(new THREE.Mesh(p.geo, p.mat));
+    }
+    return g;
+  }
+  return {load, add, remove, furnAt, canPut, cellsOf, height, list, stores, stTotal, stPut, stTake, storeNear, boxPut, boxTake, boxHas, room, yard,
+    orders, ordersAt, orderFor, cancel, needMin, dump, restore, iconOf, itemModel, szOf, FURNTIME, BOXSTACK};
+}

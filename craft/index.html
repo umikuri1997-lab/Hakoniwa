@@ -71,6 +71,18 @@ button.lackb{opacity:.45}
 #recipes .rc small{font-size:15px;color:var(--muted)}
 #recipes canvas{width:40px;height:40px}
 #recipes .none{color:var(--muted);margin:0}
+#fBody{min-width:min(330px,calc(100vw - 44px))}
+#fBody .list{display:flex;flex-direction:column;gap:6px}
+#fBody .rc{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:10px;background:rgba(255,255,255,.1)}
+#fBody .rc>div{flex:1;line-height:1.45;white-space:nowrap}
+#fBody .rc small{font-size:15px;color:var(--muted)}
+#fBody .rc canvas{width:40px;height:40px}
+#fBody .rc button{padding:0 12px}
+#fBody .fgrid{display:grid;grid-template-columns:repeat(9,var(--s));gap:4px;width:max-content}
+@media (max-width:479px){#fBody .fgrid{gap:1px}}
+#fBody .acts{margin:10px 0 0}
+#fBody .bar2{height:6px;border-radius:3px;background:rgba(255,255,255,.18);overflow:hidden;margin-top:4px}
+#fBody .bar2 i{display:block;height:100%;background:var(--acc)}
 .lack{color:#ff8f7d}
 .how{display:grid;grid-template-columns:max-content 1fr;gap:6px 18px;margin:4px 0 14px;line-height:1.4}
 .how dt{color:var(--muted)}
@@ -119,6 +131,11 @@ button.lackb{opacity:.45}
     </div>
   </div>
 </div></div>
+<!-- 家具の画面：作業台（作る・たのむ）・箱と材料置き場（出し入れ）・はたおり機 -->
+<div class="sheet" id="fsheet"><div class="pn">
+  <div class="hd"><h2 id="fTitle"></h2><button id="fClose">とじる</button></div>
+  <div id="fBody"></div>
+</div></div>
 <div class="sheet" id="help" style="display:flex"><div class="pn">
   <div class="hd"><h2>はこにわクラフト</h2></div>
   <dl class="how" id="howPc">
@@ -126,8 +143,8 @@ button.lackb{opacity:.45}
     <dt>スペース</dt><dd>ジャンプ・水の中で上がる</dd>
     <dt>下を向いて進む</dt><dd>水にもぐる</dd>
     <dt>マウス</dt><dd>見まわす</dd>
-    <dt>左クリック長おし</dt><dd>ほる・木をたおす</dd>
-    <dt>右クリック</dt><dd>置く</dd>
+    <dt>左クリック長おし</dt><dd>ほる・木をたおす・草をかる・家具をしまう</dd>
+    <dt>右クリック</dt><dd>置く・作業台や箱をひらく</dd>
     <dt>ホイール・数字キー</dt><dd>持つ物をえらぶ</dd>
     <dt>せいれいをクリック</dt><dd>はねる</dd>
     <dt>E</dt><dd>もちもの</dd>
@@ -136,8 +153,8 @@ button.lackb{opacity:.45}
   <dl class="how" id="howTouch">
     <dt>左がわをなぞる</dt><dd>歩く</dd>
     <dt>右がわをなぞる</dt><dd>見まわす</dd>
-    <dt>右がわを長おし</dt><dd>ほる・木をたおす</dd>
-    <dt>右がわをタップ</dt><dd>置く</dd>
+    <dt>右がわを長おし</dt><dd>ほる・木をたおす・草をかる・家具をしまう</dd>
+    <dt>右がわをタップ</dt><dd>置く・作業台や箱をひらく</dd>
     <dt>右下の丸</dt><dd>ジャンプ・水の中で上がる</dd>
     <dt>下を向いて進む</dt><dd>水にもぐる</dd>
     <dt>せいれいをタップ</dt><dd>はねる</dd>

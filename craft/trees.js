@@ -5,12 +5,12 @@ import {GLTFLoader} from '../proto3d/vendor/addons/loaders/GLTFLoader.js';
 import {mergeVertices} from '../proto3d/vendor/addons/utils/BufferGeometryUtils.js';
 
 const TEXDIR = '../proto3d/tex/';
-// 木・しげみ：model＝glb の名前、card＝葉の絵、size＝大きさ（倍）、cells＝幹のブロックの高さ、t＝たおすのにかかる秒、drops＝[ブロックの番号, 数]
+// 木・しげみ：model＝glb の名前、card＝葉の絵、size＝大きさ（倍）、cells＝幹のブロックの高さ、t＝たおすのにかかる秒、drops＝[もちものの番号, 数]（9 丸太・10 葉・19 枝）
 export const TREEKIND = {
-  oak: {model: 'oak', card: 'card_oak_leaf', size: 1.5, cells: 3, t: 2.4, drops: [[9, 4], [10, 2]], n: 'オークの木'},
-  fruit: {model: 'fruit', card: 'card_oak_leaf', size: 1.5, cells: 3, t: 2.4, drops: [[9, 4], [10, 2]], n: '実のなる木'},
-  dead: {model: 'deadtree', card: null, size: 1.4, cells: 3, t: 1.6, drops: [[9, 2]], n: '枯れ木'},
-  berry: {model: 'berry', card: 'card_berry_leaf', size: 1.15, cells: 1, t: 0.7, drops: [[10, 2]], n: 'ベリーのしげみ'},
+  oak: {model: 'oak', card: 'card_oak_leaf', size: 1.5, cells: 3, t: 2.4, drops: [[9, 4], [10, 2], [19, 1]], n: 'オークの木'},
+  fruit: {model: 'fruit', card: 'card_oak_leaf', size: 1.5, cells: 3, t: 2.4, drops: [[9, 4], [10, 2], [19, 1]], n: '実のなる木'},
+  dead: {model: 'deadtree', card: null, size: 1.4, cells: 3, t: 1.6, drops: [[9, 2], [19, 3]], n: '枯れ木'},
+  berry: {model: 'berry', card: 'card_berry_leaf', size: 1.15, cells: 1, t: 0.7, drops: [[10, 2], [19, 1]], n: 'ベリーのしげみ'},
 };
 // 草花（かざり。ぶつからない）：model・card・size、on＝生える地面（1 草・7 かわいた土）
 const PLANTKIND = {
@@ -221,5 +221,5 @@ export async function makeTrees(ctx) {
     }
     decor[key] = g; scene.add(g);
   }
-  return {add, hit, fell, update, crown, buildDecor, landDecor, grow, setFruit, objs, uTime};
+  return {add, hit, fell, update, crown, buildDecor, landDecor, grow, setFruit, objs, uTime, plants};
 }

@@ -55,7 +55,10 @@ const JOBW = {
   fire: {chop: 4, mine: 1, mow: 1},
   wind: {mow: 3, chop: 1, water: 1},
 };
-const WORKP = 0.6, TALKP = 0.15;         // 昼のひまなとき：はたらく・おしゃべり（のこりは、お散歩）
+const WORKP = 0.6, TALKP = 0.15;
+const CRAFTP = 0.8;                      // 昼のひまなとき、作業台の依頼があれば、それを作る割合（のこりは、ふだんの仕事）
+const STORESEC = 0.8;                    // とった物を箱・材料置き場にしまうのにかかる秒
+const WEEDMAT = {weed0g: 'shina', weed0k: 'kasa', weedc: 'funba'};   // かった雑草 → 素材（草むら tuft は、なにもない）         // 昼のひまなとき：はたらく・おしゃべり（のこりは、お散歩）
 // あそび・話す
 const QUIRKSEC = 8, CHASESEC = 14, DANCESEC = 10, TALKSEC = 12, NAPSEC = 25, EATSEC = 5, SHELTERSEC = 20, RAINJOYSEC = 10;
 const TALKTURN = 2.6;                    // おしゃべりで、話す番がかわる秒
@@ -86,7 +89,9 @@ const SAY = {
   sunset: ['きれいだね', 'もう夕方か'],
   wake: ['おはよう', 'ふわぁ'],
   felled: ['たおれたー', 'ふう'],
-  pickup: ['まき、ひろってね'],
+  store: ['しまっておくね', 'よいしょ'],
+  craft: ['とんとん', 'もうすこし'],
+  made: ['できたよ', 'しまっておいたよ'],
 };
 const pick = L => L[Math.floor(Math.random() * L.length)];
 
@@ -101,7 +106,7 @@ export function makeLife(c) {
 
   // ---- 立てる所と道 ----
   const wet = (x, y, z) => get(x, y, z) === ID.WATER;
-  const free = (x, y, z) => !solid(get(x, y, z)) && !wet(x, y, z);
+  const free = (x, y, z) => !solid(get(x, y, z)) && !wet(x, y, z) && !c.furn.furnAt(x, y, z);
   const headN = () => Math.max(1, Math.ceil(c.spH() - 0.05));
   // (x,z) で、高さ y0 から上1・下 SP_DOWN の間で立てる所（足もとの高さ）。ないときは -1
   function standAt(x, z, y0) {
@@ -267,7 +272,7 @@ export function makeLife(c) {
       faceTo(s, t.x + 0.5, t.z + 0.5);
       if (a.t === 0 && Math.random() < 0.5) say(s, SAY.chop);
       if (beat) { const big = c.TREEKIND[t.kind].cells > 1; sfx(s, big ? 'chop' : 'tgrass', big ? 0.45 : 0.5); c.trees.hit(t.id); if (big) c.fx.woodChips(t.x + 0.5 + (s.x - t.x - 0.5) * 0.4, t.y + 0.5, t.z + 0.5 + (s.z - t.z - 0.5) * 0.4, 4); }
-      if (a.t >= JOB.chop.sec) { cnt.chop++; c.fellTree(t, Math.atan2(t.x + 0.5 - s.x, t.z + 0.5 - s.z)); react(s, 'clap', 1.6, {say: SAY.felled, fm: 'hap'}); return true; }
+      if (a.t >= JOB.chop.sec) { cnt.chop++; c.fellTree(t, Math.atan2(t.x + 0.5 - s.x, t.z + 0.5 - s.z), s); react(s, 'clap', 1.6, {say: SAY.felled, fm: 'hap'}); return true; }
       return false;
     },
     mo: () => 'chop', beat: [0.8],
@@ -287,7 +292,8 @@ export function makeLife(c) {
       faceTo(s, a.cell.x + 0.5, a.cell.z + 0.5);
       if (beat) sfx(s, 'tgrass', 0.4, 0.9);
       if (a.t >= JOB.mow.sec) {
-        if (!c.mowed(a.cell.x, a.cell.z)) { cnt.mow++; const y = c.topY(a.cell.x, a.cell.z) + 1; c.fx.leaves(a.cell.x + 0.5, y + 0.15, a.cell.z + 0.5, 0.3, 6, true); c.mow(a.cell.x, a.cell.z); }
+        const d = c.decorAt(a.cell.x, a.cell.z);
+        if (d && !c.mowed(a.cell.x, a.cell.z)) { cnt.mow++; const y = c.topY(a.cell.x, a.cell.z) + 1; c.fx.leaves(a.cell.x + 0.5, y + 0.15, a.cell.z + 0.5, 0.3, 6, true); c.mow(a.cell.x, a.cell.z); if (WEEDMAT[d.k]) carry(s, [[c.MAT[WEEDMAT[d.k]], 1]]); }
         return true;
       }
       return false;
@@ -317,7 +323,7 @@ export function makeLife(c) {
         cnt.mine++;
         const w = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, -1]].some(d => wet(x + d[0], y + d[1], z + d[2]));
         c.setBlock(x, y, z, w ? ID.WATER : 0); sfx(s, 'blkStone', 0.8, 0.85);
-        c.fx.breakBlock(ID.STONE, x, y, z); c.fx.dropItem(ID.STONE, 1, x + 0.5, y + 0.5, z + 0.5);
+        c.fx.breakBlock(ID.STONE, x, y, z); carry(s, [[ID.STONE, 1]]);
         return true;
       }
       return false;
@@ -401,6 +407,50 @@ export function makeLife(c) {
     do: (s, a) => a.t >= SHELTERSEC || c.rainK() < 0.5, mo: (s, a) => a.t % 8 < 4 ? 'lookUp' : 'stand',
   };
 
+  // とった物を持つ（あとで、しまいに行く）
+  function carry(s, L) { s.carry = s.carry || {}; for (const [id, n] of L) s.carry[id] = (s.carry[id] || 0) + n; }
+  // しまう：持っている物を、いちばん近い箱（なければ材料置き場）へ
+  ACT.store = {
+    go(s, a) {
+      const first = +Object.keys(s.carry)[0], o = c.furn.storeNear(s, first);
+      if (!o) return [];
+      a.box = o; const p = pathTo(s, o.x, o.z, true); return p || [];
+    },
+    do(s, a) {
+      if (a.box) faceTo(s, a.box.x + 0.5, a.box.z + 0.5);
+      if (a.t === 0 && Math.random() < 0.3) say(s, SAY.store);
+      if (a.t < STORESEC) return false;
+      for (const id in s.carry) c.furn.stPut(id, s.carry[id], s);
+      s.carry = null; sfx(s, 'twood', 0.35, 1.2);
+      return true;
+    },
+    mo: () => 'carry',
+  };
+  // 作業台・はたおり機で、たのまれた物を作る：台の正面に立って、時計の分ぶん
+  const FRONT = [[0, 1], [1, 0], [0, -1], [-1, 0]];   // 向き r の正面のとなり（南・東・北・西）
+  ACT.craft = {
+    go(s, a) {
+      const od = c.furn.orderFor(s); if (!od) return null;
+      const o = od.at, [dx, dz] = FRONT[o.r], tx = o.x + dx, tz = o.z + dz;
+      const p = pathTo(s, tx, tz) || pathTo(s, o.x, o.z, true); if (!p) return null;
+      od.who = s; s.order = od; a.od = od; return p;
+    },
+    do(s, a, dt, beat) {
+      const od = a.od, o = od.at;
+      if (!c.furn.orders.includes(od) || !c.furn.list.includes(o)) return true;
+      faceTo(s, o.x + 0.5, o.z + 0.5);
+      if (a.t === 0 && Math.random() < 0.4) say(s, SAY.craft);
+      if (beat) sfx(s, od.k === 'nuno' ? 'loomk' : 'knockw', 0.35);
+      od.done = (od.done || 0) + c.dh() * 60;
+      if (od.done < c.furn.needMin(od)) return isNight() || s.hun < HUNGRY || s.ene < TIRED;   // 夜・おなか・つかれで手をとめる（つづきは、あとで）
+      c.orderDone(od, s);
+      react(s, 'clap', 1.6, {say: SAY.made, fm: 'hap'});
+      return true;
+    },
+    end(s, a) { if (a.od && c.furn.orders.includes(a.od)) a.od.who = null; s.order = null; },
+    mo: () => 'craft', beat: [0.5],
+  };
+
   // ---- なにをするか ----
   const isNight = () => { const h = c.hour(); return h >= T.sleep || h < T.wake; };
   function pickW(w) { let n = 0; for (const k in w) n += w[k]; let r = Math.random() * n; for (const k in w) if ((r -= w[k]) < 0) return k; return null; }
@@ -413,6 +463,7 @@ export function makeLife(c) {
     if (h >= T.wake && h < T.wakeEnd && s.wokeD !== day) { s.wokeD = day; start(s, 'wake'); return; }
     if (s.hun < HUNGRY) { if (start(s, 'eat') || start(s, 'forage')) return; }
     if (s.ene < TIRED) { start(s, 'nap'); return; }
+    if (s.carry && start(s, 'store')) return;
     if (rain && s.rainD !== day) {
       s.rainD = day;
       if (s.el === 'water' && start(s, 'rainjoy')) return;
@@ -422,6 +473,7 @@ export function makeLife(c) {
     if (h >= T.home) { start(s, 'wander', {r: SLEEPR + 3}); return; }
     if (rain && s.el !== 'water' && Math.random() < 0.5 && start(s, 'shelter')) return;
     if (!rain && (s.fun < FUNLOW[s.el] || Math.random() < PLAYP) && play(s)) return;
+    if (Math.random() < CRAFTP && c.furn.orderFor(s) && start(s, 'craft')) return;
     const r = Math.random();
     if (r < WORKP && work(s)) return;
     if (r < WORKP + TALKP && talk(s)) return;
@@ -594,5 +646,5 @@ export function makeLife(c) {
   }
   const V = new c.camera.position.constructor();
 
-  return {sps, init, step, draw, tap, cnt, ACT, start, stop, think, findPath, standAt, SP_R};
+  return {sps, init, step, draw, tap, cnt, ACT, start, stop, think, findPath, standAt, SP_R, carry};
 }
