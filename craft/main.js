@@ -8,6 +8,7 @@ import {makeLife} from './life.js';
 import {shapeQuads, shapeBoxes} from './shape.js';
 import {OTAKI, LEARN, KWR, GEAR, WELCOME, FIRST, gearAt} from './power.js';
 import {makeRain} from './rain.js';
+import {GOALS, PROLOGUE, DREAM, INTRO, REST, GOD, plain} from './story.js';
 import {makeFurn, FURN, LOOM, ORDERMAX, FURNCAT} from './furn.js';
 import {Spirits} from '../js/3d/spirits.js';
 import {U} from '../js/3d/mats.js';
@@ -237,19 +238,21 @@ function plantTrunks() {
 // パワー（power.js）：pt パワー・rem おたきあげののこり・know おぼえた物・gear 道具の段・els いるせいれい
 let pw = {pt: 0, rem: {}, know: {}, gear: {dig: 0, bag: 0, walk: 0}, els: [FIRST[0]]};
 const known = k => !(k in LEARN) && !KWR.has(k) || !!pw.know[k];   // 作れるか（おぼえた物・はじめから作れる物）
+// お話（story.js）：i 目標の番号・ph 'new' はじまり前／'talk' 依頼を話す前／'go' 目標をめざす／'rest' つづきはこれから・tot ためたパワーのごうけい
+let st = {i: 0, ph: 'new', tot: 0};
 let seed = 1, edits = {}, saveT = 0, furnSave = null;
 let smeta = {};                          // 形のブロックの向き・ひらき：マスの番号 → 下2ビット＝向き・4＝ひらいている・8＝ドアの上
 function load() {
   try {
     const d = JSON.parse(localStorage.getItem(SAVEKEY) || 'null');
-    if (d && d.seed) { seed = d.seed; furnSave = d.furn || null; edits = d.edits || {}; smeta = d.sm || {}; if (d.pw) pw = {...pw, ...d.pw}; cutTrees = new Map(d.cut || []); for (const [k, t] of d.mow || []) mowedM.set(k, t); for (const [k, t] of d.pf || []) planted.set(k, t); for (const [k, t] of d.ber || []) picked.set(k, t); return d; }
+    if (d && d.seed) { seed = d.seed; furnSave = d.furn || null; edits = d.edits || {}; smeta = d.sm || {}; if (d.pw) pw = {...pw, ...d.pw}; if (d.story) st = {...st, ...d.story}; cutTrees = new Map(d.cut || []); for (const [k, t] of d.mow || []) mowedM.set(k, t); for (const [k, t] of d.pf || []) planted.set(k, t); for (const [k, t] of d.ber || []) picked.set(k, t); return d; }
   } catch (e) { /* こわれたセーブは使わない */ }
   seed = 1 + Math.floor(Math.random() * 1e6); edits = {};
   return null;
 }
 function save() {
   saveT = 0;
-  try { localStorage.setItem(SAVEKEY, JSON.stringify({seed, edits, sm: smeta, pw, cut: [...cutTrees], mow: [...mowedM], pf: [...planted], ber: [...picked], furn: furn && furn.dump(), cnt: life && life.cnt, p: [pl.x, pl.y, pl.z, yaw, pitch], inv, daySec})); } catch (e) { /* いっぱいのときは、のこせない */ }
+  try { localStorage.setItem(SAVEKEY, JSON.stringify({seed, edits, sm: smeta, pw, story: st, cut: [...cutTrees], mow: [...mowedM], pf: [...planted], ber: [...picked], furn: furn && furn.dump(), cnt: life && life.cnt, p: [pl.x, pl.y, pl.z, yaw, pitch], inv, daySec})); } catch (e) { /* いっぱいのときは、のこせない */ }
 }
 
 
@@ -1247,7 +1250,7 @@ function ordersBox(o, cap) {
 // ---- パワーと神殿（power.js）：おたきあげ・おぼえる・強化・せいれいをむかえる ----
 const pwN = $('pwN');
 const pwShow = () => { pwN.textContent = pw.pt; };
-function addPower(n) { pw.pt += n; pwShow(); saveT = saveT || 1; }
+function addPower(n) { pw.pt += n; if (n > 0) st.tot += n; pwShow(); saveT = saveT || 1; }
 const OFFERS = ['wood', 'stone', 'eda', 'shina', 'kasa', 'funba', 'nuno'];   // 神殿にささげられる素材
 const SPNAME = {earth: '土', water: '水', fire: '火', wind: '風', wood: '木'};
 // おぼえる物の番号（家具は、そのまま・ブロックは、名前から）
@@ -1424,7 +1427,99 @@ const DAY_FROM = 6, DAY_TO = 18;
 let clockKind = '';
 function openSheet(id) { $(id).style.display = 'flex'; paused = true; digging = false; if (document.pointerLockElement) document.exitPointerLock(); }
 function closeSheet(id) { $(id).style.display = 'none'; paused = false; last = performance.now(); if (!touchUI) cv.requestPointerLock?.(); }
-$('start').onclick = () => { audioStart(); closeSheet('help'); };
+$('start').onclick = () => { audioStart(); closeSheet('help'); storyBegin(); };
+
+// ---- お話（story.js）：下の会話・左上の目標 ----
+// 目標の条件（もとの目標を、ブロックの世界に読みかえた）：壁・道・柵は「置いたブロックの数」・ベッドは「屋根の下に置いた」・村レベルは「ためたパワー」・ききょうは「植えた数」
+const nostory = /nostory/.test(location.search);
+const edCount = ids => { let n = 0; for (const k in edits) if (ids.includes(edits[k])) n++; return n; };
+const furnN = id => furn.list.filter(o => o.id === id).length;
+const roofOver = o => { for (let y = o.y + 1; y < o.y + 7; y++) if (opaque(get(o.x, y, o.z))) return true; return false; };
+const GCTX = {
+  get tot() { return st.tot; }, furnN,
+  wallN: () => edCount([HWALL, LOGWALL, PLASTER, YOZORA]), pathN: () => edCount([PATH]), fenceN: () => edCount([FENCE, GATE]),
+  bedRoofed: () => furn.list.some(o => (o.id === 'bed' || o.id === 'yorubed') && roofOver(o)),
+  bellfN: () => { let n = 0; for (const k of planted.values()) if (k === 'bellf') n++; return n; },
+  has: el => sps.some(s => s.el === el),
+};
+// もらう物：名前 → もちものの番号
+const giveId = k => ({wood: LOG, stone: STONE, hwall: HWALL, path: PATH, fence: FENCE})[k] || FURNID[k] || MATID[k];
+function giveAll(o, msg) {
+  if (!o) return;
+  for (const k in o) receive(giveId(k), o[k]);
+  if (msg) toast(msg);
+}
+const NAMEC = {[GOD]: '#ffd257', 'フタバ': '#9be38a', 'ノドカ': '#e0b384', 'ホノ': '#ff9a7d', 'アオ': '#86c8ff', 'フウ': '#c9a8ff'};
+let talkOn = false, talkL = null, talkI = 0, talkEnd0 = null, talkChars = 0, talkTy = 0, talkSkip = false, stWait = 0, stChk = 0, stBegun = false;
+const talkLine = () => plain(talkL[talkI][1]);
+function talkDraw() {
+  const [who, txt] = talkL[talkI];
+  const w = $('talkWho'); w.textContent = who; w.style.color = NAMEC[who] || '#fff'; w.style.display = who === '？？？' ? 'none' : '';
+  $('talkSkip').style.display = talkSkip ? '' : 'none';
+  talkChars = 0; clearInterval(talkTy);
+  const full = plain(txt), p = $('talkTxt');
+  p.textContent = ''; $('talk').classList.remove('done');
+  talkTy = setInterval(() => { talkChars++; p.textContent = full.slice(0, talkChars); if (talkChars >= full.length) { clearInterval(talkTy); $('talk').classList.add('done'); } }, 32);
+}
+// lines を話す。おわったら cb。skip：とばせる場面
+function talkStart(lines, cb, skip) {
+  talkL = lines; talkI = 0; talkEnd0 = cb || null; talkSkip = !!skip; talkOn = true;
+  $('talk').style.display = 'block'; paused = true; digging = false;
+  if (document.pointerLockElement) document.exitPointerLock();
+  talkDraw();
+}
+function talkNext(force) {
+  if (!talkOn) return;
+  if (!force && $('talkTxt').textContent.length < talkLine().length) { clearInterval(talkTy); $('talkTxt').textContent = talkLine(); $('talk').classList.add('done'); return; }
+  if (++talkI >= talkL.length) { talkEnd(false); return; }
+  talkDraw();
+}
+function talkEnd() {
+  clearInterval(talkTy);
+  talkOn = false; $('talk').style.display = 'none';
+  const cb = talkEnd0; talkEnd0 = null; talkL = null;
+  paused = false; last = performance.now(); stWait = 2.5; saveT = saveT || 1;
+  if (!touchUI && !document.querySelector('.sheet[style*="flex"]')) cv.requestPointerLock?.();
+  if (cb) cb();
+}
+$('talk').addEventListener('pointerdown', e => { if (e.target.closest('button')) return; e.preventDefault(); talkNext(); });
+$('talkSkip').onclick = () => talkEnd();
+// ゆめ：セピアのうすい幕。ひらひら花びらがまう
+function dreamOn(on) { const d = $('dream'); if (on) { d.style.display = 'block'; void d.offsetWidth; d.classList.add('on'); } else { d.classList.remove('on'); setTimeout(() => { if (!d.classList.contains('on')) d.style.display = 'none'; }, 1400); } }
+{ const d = $('dream'); for (let i = 0; i < 16; i++) { const p = document.createElement('i'); p.style.cssText = 'left:' + (i * 6.5 + (i * 37 % 11)) + '%;animation-delay:' + (-(i * 0.9 % 7)) + 's;animation-duration:' + (6 + i % 5) + 's;width:' + (8 + i % 4 * 3) + 'px;height:' + (6 + i % 3 * 3) + 'px'; d.appendChild(p); } }
+// はじまり：カミサマ → ゆめ → 着いた場面 → 目標へ
+function storyBegin() {
+  if (nostory || stBegun) return;
+  stBegun = true;
+  if (st.ph === 'new') talkStart(PROLOGUE, () => { dreamOn(true); setTimeout(() => talkStart(DREAM, () => { dreamOn(false); setTimeout(() => talkStart(INTRO, () => { st.ph = 'talk'; goalDraw(); }, true), 1200); }, true), 1200); }, true);
+  else goalDraw();
+}
+function goalDraw() {
+  const g = GOALS[st.i], r = !g;
+  $('goal').style.display = st.ph === 'new' ? 'none' : 'block';
+  $('goalT').textContent = r ? REST.text : g.text;
+  $('goalH').textContent = r ? REST.how : (g.prog ? g.prog(GCTX) + '　' : '') + g.how;
+}
+function storyStep(dt) {
+  if (nostory || talkOn || st.ph === 'new' || !stBegun) return;
+  if (stWait > 0) { stWait -= dt; return; }
+  const g = GOALS[st.i];
+  if (!g) { if (st.ph !== 'rest') { st.ph = 'rest'; goalDraw(); } return; }
+  if (st.ph === 'talk') {
+    goalDraw();
+    if (g.talk) talkStart(g.talk, () => { giveAll(g.give); st.ph = 'go'; goalDraw(); });
+    else { giveAll(g.give); st.ph = 'go'; }
+    return;
+  }
+  stChk -= dt;
+  if (stChk > 0) return;
+  stChk = 0.5;
+  if (g.prog) goalDraw();
+  if (g.check(GCTX)) {
+    playU('wdone', 0.6, 1.3);
+    talkStart(g.story, () => { giveAll(g.give2, g.msg2); st.i++; st.ph = 'talk'; goalDraw(); });
+  }
+}
 const qualBtn = $('qual');
 const qualText = () => { qualBtn.textContent = '画質：' + (qual === 'hi' ? 'きれい' : 'かるい'); };
 qualBtn.onclick = () => { qual = qual === 'hi' ? 'lo' : 'hi'; localStorage.setItem('hkcraft-q', qual); qualText(); resize(); };
@@ -1453,6 +1548,7 @@ $('bagClose').onclick = () => closeSheet('bag');
 addEventListener('keydown', e => {
   keys[e.code] = true;
   if (/^Digit[1-9]$/.test(e.code)) { sel = +e.code.slice(5) - 1; drawBar(); }
+  if (talkOn && (e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyE')) { e.preventDefault(); talkNext(); return; }
   if (e.code === 'KeyE' && !paused) openBag();
   if (e.code === 'Space') e.preventDefault();
 });
@@ -1573,7 +1669,7 @@ function frame(now) {
   // 水の中は青く
   const under = get(Math.floor(camera.position.x), Math.floor(camera.position.y), Math.floor(camera.position.z)) === WATER;
   if (under) scene.fog.color.setHex(0x3f78a8);
-  if (!paused) { daySec += el; wxStep(el); if ((growT -= el) <= 0) { growT = 2; regrow(); } }
+  if (!paused) { storyStep(el); daySec += el; wxStep(el); if ((growT -= el) <= 0) { growT = 2; regrow(); } }
   scene.fog.near = under ? 1 : 40 - 22 * wx.rain; scene.fog.far = under ? 26 : 110 - 45 * wx.rain;
   const h = applyDay(under, now);
   const ct = Math.floor(h) + ':' + String(Math.floor(h % 1 * 6) * 10).padStart(2, '0');
@@ -1660,7 +1756,7 @@ async function boot() {
   if (d && d.cnt) Object.assign(life.cnt, d.cnt);
   resize();
   drawBar();
-  window.CRAFT = {get pw() { return pw; }, known, offer, learn, gearUp, welcome, learnAll: () => { for (const k in LEARN) pw.know[k] = true; }, welcomeAll: () => { pw.pt += 1000; while (FIRST.some(e => !pw.els.includes(e))) welcome(); }, setAim: a => { aim = a; }, putFurn, plantSeed, digStep, planted, icon, putShape, toggleShape, save, hitsSp: (x, y, z) => hitsAt(x, y, z, SP_R, spH, true), walkTo: (tx, tz, sec) => { yaw = Math.atan2(-(tx - pl.x), -(tz - pl.z)); keys.KeyW = true; window.CRAFT.run(sec); keys.KeyW = false; }, holdFwd: sec => { keys.KeyW = true; window.CRAFT.run(sec); keys.KeyW = false; }, weedAt, furn, FURN, FURNID, MATID, openFurn, order, makeSelf, place, setSel: i => { sel = i; drawBar(); }, aim: () => aim, frameAim: () => { aim = ray(); return aim; }, get daySec() { return daySec; }, get snd() { return Object.fromEntries(Object.entries(SBUF).map(([k, v]) => [k, v.filter(Boolean).length])); }, hourAt, setDay: v => { daySec = v; }, get, setBlock, pl, ray, chunks, world, look, get inv() { return inv; }, addItem, pickup, craft, RECIPES, dbg: {scene, sun, renderer, camera, hemi, post}, treeList, get fx() { return fx; }, fellTree, dig: v => { digging = v; }, get sps() { return sps; }, life, wx, cut: cutTrees, setWx: k => { wxForce = k; }, regrow, mowed, picked, spRay, setView: (y, p) => { yaw = y; pitch = p; }, get spH() { return spH; }, spTap, run: sec => { for (let t = 0; t < sec; t += DT) { step(DT); life.step(DT); daySec += DT; wxStep(DT); if ((growT -= DT) <= 0) { growT = 2; regrow(); } } }, digAt: (x, y, z) => { const got = get(x, y, z); setBlock(x, y, z, 0); addItem(BL[got].drop || got, 1); drawBar(); }};   // たしかめ用
+  window.CRAFT = {get pw() { return pw; }, story: {get st() { return st; }, GOALS, skip: () => talkEnd(true), get on() { return talkOn; }, get line() { return talkL ? talkL[talkI] : null; }, next: () => talkNext(true), goal: () => $('goalT').textContent, bellfN: () => planted && [...planted.values()].filter(k => k === 'bellf').length},  known, offer, learn, gearUp, welcome, learnAll: () => { for (const k in LEARN) pw.know[k] = true; }, welcomeAll: () => { pw.pt += 1000; while (FIRST.some(e => !pw.els.includes(e))) welcome(); }, setAim: a => { aim = a; }, putFurn, plantSeed, digStep, planted, icon, putShape, toggleShape, save, hitsSp: (x, y, z) => hitsAt(x, y, z, SP_R, spH, true), walkTo: (tx, tz, sec) => { yaw = Math.atan2(-(tx - pl.x), -(tz - pl.z)); keys.KeyW = true; window.CRAFT.run(sec); keys.KeyW = false; }, holdFwd: sec => { keys.KeyW = true; window.CRAFT.run(sec); keys.KeyW = false; }, weedAt, furn, FURN, FURNID, MATID, openFurn, order, makeSelf, place, setSel: i => { sel = i; drawBar(); }, aim: () => aim, frameAim: () => { aim = ray(); return aim; }, get daySec() { return daySec; }, get snd() { return Object.fromEntries(Object.entries(SBUF).map(([k, v]) => [k, v.filter(Boolean).length])); }, hourAt, setDay: v => { daySec = v; }, get, setBlock, pl, ray, chunks, world, look, get inv() { return inv; }, addItem, pickup, craft, RECIPES, dbg: {scene, sun, renderer, camera, hemi, post}, treeList, get fx() { return fx; }, fellTree, dig: v => { digging = v; }, get sps() { return sps; }, life, wx, cut: cutTrees, setWx: k => { wxForce = k; }, regrow, mowed, picked, spRay, setView: (y, p) => { yaw = y; pitch = p; }, get spH() { return spH; }, spTap, run: sec => { for (let t = 0; t < sec; t += DT) { step(DT); life.step(DT); storyStep(DT); daySec += DT; wxStep(DT); if ((growT -= DT) <= 0) { growT = 2; regrow(); } } }, digAt: (x, y, z) => { const got = get(x, y, z); setBlock(x, y, z, 0); addItem(BL[got].drop || got, 1); drawBar(); }};   // たしかめ用
   requestAnimationFrame(frame);
 }
 boot().catch(showErr);

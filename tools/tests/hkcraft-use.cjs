@@ -6,7 +6,7 @@ const MIME={'.html':'text/html','.js':'text/javascript','.json':'application/jso
   const b=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   const p=await b.newPage({viewport:{width:390,height:700}});const errs=[];p.on('pageerror',e=>errs.push(String(e)));p.on('console',m=>{if(m.type()==='error')errs.push(m.text())});
   await p.route('http://hk.test/**',r=>{const f=path.join(ROOT,decodeURIComponent(new URL(r.request().url()).pathname));if(!fs.existsSync(f))return r.fulfill({status:404,body:''});r.fulfill({status:200,body:fs.readFileSync(f),contentType:MIME[path.extname(f)]||'application/octet-stream'})});
-  await p.goto('http://hk.test/craft/index.html');await p.waitForFunction(()=>window.CRAFT,null,{timeout:180000});await p.click('#start');
+  await p.goto('http://hk.test/craft/index.html?nostory');await p.waitForFunction(()=>window.CRAFT,null,{timeout:180000});await p.click('#start');
   const r=await p.evaluate(()=>{const C=CRAFT,F=C.furn,out={};const pl=C.pl;C.learnAll();C.welcomeAll();
     C.setWx('sun');
     const cx=Math.floor(pl.x),cz=Math.floor(pl.z);let y0=1;for(let x=cx-8;x<=cx+8;x++)for(let z=cz-8;z<=cz+8;z++){let y=63;while(y>0&&!C.get(x,y,z))y--;y0=Math.max(y0,y+1)}

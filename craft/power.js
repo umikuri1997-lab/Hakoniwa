@@ -17,7 +17,7 @@ export const GEAR = {
   bag: {n: 'もちもの', base: 36, steps: [[45, 50], [54, 100], [63, 200]], fmt: v => v + 'マス'},
   walk: {n: '歩く速さ', base: 1, steps: [[1.15, 50], [1.3, 100], [1.5, 200]], fmt: v => v + '倍'},
 };
-// せいれいをむかえるパワー（2人めから）。はじめは土のせいれい1人。むかえる順は、水・火・風・木
+// せいれいをむかえるパワー（2人めから）。はじめは木のせいれいフタバ1人。むかえる順は、土・火・水・風（お話の順。もとのゲームと同じ）
 export const WELCOME = [30, 60, 90, 120];
-export const FIRST = ['earth', 'water', 'fire', 'wind', 'wood'];
+export const FIRST = ['wood', 'earth', 'fire', 'water', 'wind'];
 export const gearAt = (k, lv) => lv ? GEAR[k].steps[lv - 1][0] : GEAR[k].base;

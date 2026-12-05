@@ -6,7 +6,7 @@ const MIME={'.html':'text/html','.js':'text/javascript','.json':'application/jso
   const b=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   const p=await b.newPage({viewport:{width:390,height:700}});const errs=[];p.on('pageerror',e=>errs.push(String(e)));p.on('console',m=>{if(m.type()==='error')errs.push(m.text())});
   await p.route('http://hk.test/**',r=>{const f=path.join(ROOT,decodeURIComponent(new URL(r.request().url()).pathname));if(!fs.existsSync(f))return r.fulfill({status:404,body:''});r.fulfill({status:200,body:fs.readFileSync(f),contentType:MIME[path.extname(f)]||'application/octet-stream'})});
-  await p.goto('http://hk.test/craft/index.html');await p.waitForFunction(()=>window.CRAFT,null,{timeout:180000});await p.click('#start');
+  await p.goto('http://hk.test/craft/index.html?nostory');await p.waitForFunction(()=>window.CRAFT,null,{timeout:180000});await p.click('#start');
   const r=await p.evaluate(async()=>{const C=CRAFT,out={};
     const ID={fence:24,gate:25,door:26,ydoor:27,pane:28,ladder:29,stairs:30,slope:31,bridge:32,bedge:33};
     // 平らな場所をつくる：x0..x0+14, z0..z0+14 を高さ y0 まで石で、上は空気

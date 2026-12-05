@@ -6,7 +6,7 @@ const MIME={'.html':'text/html','.js':'text/javascript','.json':'application/jso
   const b=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   const p=await b.newPage({viewport:{width:390,height:700}});const errs=[];p.on('pageerror',e=>errs.push(String(e)));p.on('console',m=>{if(m.type()==='error')errs.push(m.text())});
   await p.route('http://hk.test/**',r=>{const f=path.join(ROOT,decodeURIComponent(new URL(r.request().url()).pathname));if(!fs.existsSync(f))return r.fulfill({status:404,body:''});r.fulfill({status:200,body:fs.readFileSync(f),contentType:MIME[path.extname(f)]||'application/octet-stream'})});
-  await p.goto('http://hk.test/craft/index.html');await p.waitForFunction(()=>window.CRAFT,null,{timeout:180000});await p.click('#start');
+  await p.goto('http://hk.test/craft/index.html?nostory');await p.waitForFunction(()=>window.CRAFT,null,{timeout:180000});await p.click('#start');
   const r=await p.evaluate(()=>{const C=CRAFT,F=C.furn,M=C.MATID,FI=C.FURNID,out={};
     const T=F.list.find(o=>o.id==='temple');out.temple=!!T;
     out.start=[C.sps.length,C.pw.pt,C.known('chair'),C.known('crate'),C.known('yorubed')];
@@ -26,6 +26,6 @@ const MIME={'.html':'text/html','.js':'text/javascript','.json':'application/jso
     return out});
   console.log(JSON.stringify(r));
   assert.equal(r.temple,true);assert.deepEqual(r.start,[1,0,false,true,false]);assert.deepEqual(r.pt1,[2,1]);assert.equal(r.noMake,false);assert.equal(r.lack,false);assert.deepEqual(r.pt2,[4,true]);assert.equal(r.make,true);
-  assert.deepEqual(r.gear,[1,1,1,9]);assert.deepEqual(r.sp,[1,2,'earth,water']);assert.equal(r.near,true);assert.equal(r.alive,true);assert.equal(r.saved,2);
+  assert.deepEqual(r.gear,[1,1,1,9]);assert.deepEqual(r.sp,[1,2,'wood,earth']);assert.equal(r.near,true);assert.equal(r.alive,true);assert.equal(r.saved,2);
   assert.deepEqual(errs,[]);await b.close();console.log('hkcraft power: temple, offering, learning, gear, welcoming spirits');
 })().catch(e=>{console.error(e);process.exit(1)});
