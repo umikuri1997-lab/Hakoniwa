@@ -9,6 +9,7 @@ import {shapeQuads, shapeBoxes} from './shape.js';
 import {OTAKI, LEARN, KWR, GEAR, WELCOME, FIRST, gearAt} from './power.js';
 import {makeRain} from './rain.js';
 import {makeStump} from './stump.js';
+import {makeNight, LIGHT} from './night.js';
 import {GOALS, PROLOGUE, DREAM, INTRO, REST, GOD, plain} from './story.js';
 import {makeFurn, FURN, LOOM, ORDERMAX, FURNCAT} from './furn.js';
 import {Spirits} from '../js/3d/spirits.js';
@@ -237,10 +238,10 @@ function plantTrunks() {
 
 // ---- セーブ（はじめの世界の種と、かえたブロックだけ） ----
 // パワー（power.js）：pt パワー・rem おたきあげののこり・know おぼえた物・gear 道具の段・els いるせいれい
-let pw = {pt: 0, rem: {}, know: {}, gear: {dig: 0, bag: 0, walk: 0}, els: [FIRST[0]]};
+let pw = {pt: 0, rem: {}, know: {}, gear: {dig: 0, bag: 0, walk: 0, light: 0}, els: [FIRST[0]]};
 const known = k => !(k in LEARN) && !KWR.has(k) || !!pw.know[k];   // 作れるか（おぼえた物・はじめから作れる物）
 // お話（story.js）：i 目標の番号・ph 'new' はじまり前／'talk' 依頼を話す前／'go' 目標をめざす／'rest' つづきはこれから・tot ためたパワーのごうけい
-let st = {i: 0, ph: 'new', tot: 0};
+let st = {i: 0, ph: 'new', tot: 0, nights: 0, kills: 0, enemy: false};
 let seed = 1, edits = {}, saveT = 0, furnSave = null;
 let smeta = {};                          // 形のブロックの向き・ひらき：マスの番号 → 下2ビット＝向き・4＝ひらいている・8＝ドアの上
 function load() {
@@ -651,6 +652,7 @@ function placeTemple() {
   return false;
 }
 // 切り株（お話の調べの場所）：はじめの場所から東の、たいらな草の所（3×3）。見えるだけの物で、ぶつからない
+let night = null, lightCd = 0;
 let stump = null;
 function placeStump() {
   const sp = st.stump;
@@ -1557,9 +1559,32 @@ function storyStep(dt) {
   if (g.field && !(st.fd && st.fd[g.id])) fieldTry(g);
   if (g.field ? !!(st.fd && st.fd[g.id]) : g.check(GCTX)) {
     playU('wdone', 0.6, 1.3);
-    talkStart(g.story, () => { if (g.pay) for (const k in g.pay) takeN(MATID[k], g.pay[k]); giveAll(g.give2, g.msg2); st.i++; st.ph = 'talk'; goalDraw(); });
+    talkStart(g.story, () => { if (g.pay) for (const k in g.pay) takeN(MATID[k], g.pay[k]); giveAll(g.give2, g.msg2); if (g.enemy) { st.enemy = true; lightBtnShow(); } st.i++; st.ph = 'talk'; goalDraw(); });
   }
 }
+// ---- 守り神の光：ねらった所（コワイノか地面）に光を落とす。パワー1・つぎまで 10秒（強化でみじかく） ----
+const lightBtn = $('lightBtn');
+function lightBtnShow() { lightBtn.style.display = st.enemy ? 'block' : 'none'; }
+function castLight() {
+  if (paused || !st.enemy) return;
+  if (lightCd > 0) { toast('光は、あと ' + Math.ceil(lightCd) + '秒'); return; }
+  if (pw.pt < 1) { toast('パワーが足りません（1）'); return; }
+  const lv = pw.gear.light, cp = Math.cos(pitch), d = {x: -Math.sin(yaw) * cp, y: Math.sin(pitch), z: -Math.cos(yaw) * cp}, ex = pl.x, ey = pl.y + EYE, ez = pl.z;
+  let x = ex, y = ey, z = ez, hitE = null;
+  for (let t = 0.5; t <= 14; t += 0.4) {
+    const px = ex + d.x * t, py = ey + d.y * t, pz = ez + d.z * t;
+    hitE = night.enemies.find(e => Math.hypot(e.x - px, e.z - pz) < 1.1 && py > e.y - 0.3 && py < e.y + 1.8);
+    if (hitE) break;
+    if (solid(get(Math.floor(px), Math.floor(py), Math.floor(pz)))) { x = px - d.x * 0.4; y = py - d.y * 0.4; z = pz - d.z * 0.4; break; }
+    x = px; y = py; z = pz;
+  }
+  let gy = Math.floor(y); while (gy > 0 && !solid(get(Math.floor(x), gy - 1, Math.floor(z)))) gy--;
+  if (hitE) { x = hitE.x; z = hitE.z; gy = hitE.y; }
+  pw.pt -= 1; pwShow(); saveT = saveT || 1; lightCd = LIGHT[lv][3];
+  night.light(x, gy, z, lv); playU('wdone', 0.7, 1.5); fx.hand.swing(); shake = 0.15;
+}
+lightBtn.addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); castLight(); }, {passive: false});
+lightBtn.addEventListener('click', castLight);
 const qualBtn = $('qual');
 const qualText = () => { qualBtn.textContent = '画質：' + (qual === 'hi' ? 'きれい' : 'かるい'); };
 qualBtn.onclick = () => { qual = qual === 'hi' ? 'lo' : 'hi'; localStorage.setItem('hkcraft-q', qual); qualText(); resize(); };
@@ -1589,6 +1614,7 @@ addEventListener('keydown', e => {
   keys[e.code] = true;
   if (/^Digit[1-9]$/.test(e.code)) { sel = +e.code.slice(5) - 1; drawBar(); }
   if (talkOn && (e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyE')) { e.preventDefault(); talkNext(); return; }
+  if (e.code === 'KeyF' && !paused) castLight();
   if (e.code === 'KeyE' && !paused) openBag();
   if (e.code === 'Space') e.preventDefault();
 });
@@ -1692,7 +1718,7 @@ function frame(now) {
   let el = Math.min(0.1, (now - last) / 1000); last = now;
   if (!paused) {
     acc += el;
-    while (acc >= DT) { step(DT); life.step(DT); acc -= DT; }
+    while (acc >= DT) { step(DT); life.step(DT); night.step(DT); lightCd = Math.max(0, lightCd - DT); acc -= DT; }
     furn.flicker(now / 1000);
   }
   // 目：歩くとゆれる・着地でしずむ・こわしたときにゆれる
@@ -1790,14 +1816,20 @@ async function boot() {
   life = makeLife({get, solid: id => solid(id) && !(BL[id].shape && SPSHAPE.includes(BL[id].shape)), stand: id => solid(id) && !(BL[id].shape && ['fence', 'edge', 'gate', 'door', 'pane', 'ladder'].includes(BL[id].shape)), inW, topY, hitsAt: (x, y, z, r, h) => hitsAt(x, y, z, r, h, true), landY: (x, y, z) => landY(x, y, z, SP_R, spH), W, H, GRAV, ID: {WATER, STONE, GRASS, TRUNK}, home: () => ({x: home.x + 0.5, z: home.z + 0.5}), spirits, spH: () => spH,
     trees, treeList, TREEKIND, cut: cutTrees, picked, fellTree, setBlock, fx, sfx: playU, pl, hour: () => hourAt(daySec), time: () => daySec, day: dayNo,
     dh: () => ((hourAt(daySec + DT) - hourAt(daySec)) + 24) % 24, rainK: () => wx.rain, decorAt, mow, mowed, save: () => { saveT = saveT || 1; }, camera, bubbles: $('bubbles'),
-    furn, MAT: MATID, orderDone, elements: () => pw.els,
+    furn, MAT: MATID, orderDone, elements: () => pw.els, get night() { return night; },
     near: (x, y, z) => [pl, ...sps].some(o => Math.abs(o.x - x - 0.5) < 1.2 && Math.abs(o.z - z - 0.5) < 1.2 && Math.abs(o.y - y - 1) < 1.5)});
   sps = life.sps; SP_R = life.SP_R;
+  night = makeNight({scene, get, solid, inW, W, H, BL, state: st, camera,
+    ID: {WATER, STONE, LOG, HWALL, LOGWALL, PLASTER, YOZORA, FENCE, GATE, DOOR, YDOOR, PANE},
+    home: () => home, hour: () => hourAt(daySec), day: dayNo, sps: () => sps, life, fx, sfx: playU, toast, addPower, setBlock, topY, furn, wxRain: () => wx.rain,
+    lit: (x, y, z) => furn.list.some(o => FURN[o.id].light && Math.hypot(o.x + 0.5 - x, o.z + 0.5 - z) < 5),
+    dropRecipe: (x, y, z) => { const L = [...KWR].filter(k => !pw.know[k]); if (!L.length) return; const k = L[Math.floor(Math.random() * L.length)]; pw.know[k] = true; saveT = saveT || 1; fx.sparkle(x, y, z, 14); toast('コワイノのレシピを おぼえた：' + FURN[k].n); }});
+  lightBtnShow();
   life.init(); pwShow();
   if (d && d.cnt) Object.assign(life.cnt, d.cnt);
   resize();
   drawBar();
-  window.CRAFT = {get pw() { return pw; }, story: {get stump() { return stump; }, stumpHas, fieldHint, get st() { return st; }, GOALS, skip: () => talkEnd(true), get on() { return talkOn; }, get line() { return talkL ? talkL[talkI] : null; }, next: () => talkNext(true), goal: () => $('goalT').textContent, bellfN: () => planted && [...planted.values()].filter(k => k === 'bellf').length},  known, offer, learn, gearUp, welcome, learnAll: () => { for (const k in LEARN) pw.know[k] = true; }, welcomeAll: () => { pw.pt += 1000; while (FIRST.some(e => !pw.els.includes(e))) welcome(); }, setAim: a => { aim = a; }, putFurn, plantSeed, digStep, planted, icon, putShape, toggleShape, save, hitsSp: (x, y, z) => hitsAt(x, y, z, SP_R, spH, true), walkTo: (tx, tz, sec) => { yaw = Math.atan2(-(tx - pl.x), -(tz - pl.z)); keys.KeyW = true; window.CRAFT.run(sec); keys.KeyW = false; }, holdFwd: sec => { keys.KeyW = true; window.CRAFT.run(sec); keys.KeyW = false; }, weedAt, furn, FURN, FURNID, MATID, openFurn, order, makeSelf, place, setSel: i => { sel = i; drawBar(); }, aim: () => aim, frameAim: () => { aim = ray(); return aim; }, get daySec() { return daySec; }, get snd() { return Object.fromEntries(Object.entries(SBUF).map(([k, v]) => [k, v.filter(Boolean).length])); }, hourAt, setDay: v => { daySec = v; }, get, setBlock, pl, ray, chunks, world, look, get inv() { return inv; }, addItem, pickup, craft, RECIPES, dbg: {scene, sun, renderer, camera, hemi, post}, treeList, get fx() { return fx; }, fellTree, dig: v => { digging = v; }, get sps() { return sps; }, life, wx, cut: cutTrees, setWx: k => { wxForce = k; }, regrow, mowed, picked, spRay, setView: (y, p) => { yaw = y; pitch = p; }, get spH() { return spH; }, spTap, run: sec => { for (let t = 0; t < sec; t += DT) { step(DT); life.step(DT); storyStep(DT); daySec += DT; wxStep(DT); if ((growT -= DT) <= 0) { growT = 2; regrow(); } } }, digAt: (x, y, z) => { const got = get(x, y, z); setBlock(x, y, z, 0); addItem(BL[got].drop || got, 1); drawBar(); }};   // たしかめ用
+  window.CRAFT = {get pw() { return pw; }, get night() { return night; }, castLight, lightBtnShow, get lightCd() { return lightCd; }, setLightCd: v => { lightCd = v; }, story: {get stump() { return stump; }, stumpHas, fieldHint, get st() { return st; }, GOALS, skip: () => talkEnd(true), get on() { return talkOn; }, get line() { return talkL ? talkL[talkI] : null; }, next: () => talkNext(true), goal: () => $('goalT').textContent, bellfN: () => planted && [...planted.values()].filter(k => k === 'bellf').length},  known, offer, learn, gearUp, welcome, learnAll: () => { for (const k in LEARN) pw.know[k] = true; }, welcomeAll: () => { pw.pt += 1000; while (FIRST.some(e => !pw.els.includes(e))) welcome(); }, setAim: a => { aim = a; }, putFurn, plantSeed, digStep, planted, icon, putShape, toggleShape, save, hitsSp: (x, y, z) => hitsAt(x, y, z, SP_R, spH, true), walkTo: (tx, tz, sec) => { yaw = Math.atan2(-(tx - pl.x), -(tz - pl.z)); keys.KeyW = true; window.CRAFT.run(sec); keys.KeyW = false; }, holdFwd: sec => { keys.KeyW = true; window.CRAFT.run(sec); keys.KeyW = false; }, weedAt, furn, FURN, FURNID, MATID, openFurn, order, makeSelf, place, setSel: i => { sel = i; drawBar(); }, aim: () => aim, frameAim: () => { aim = ray(); return aim; }, get daySec() { return daySec; }, get snd() { return Object.fromEntries(Object.entries(SBUF).map(([k, v]) => [k, v.filter(Boolean).length])); }, hourAt, setDay: v => { daySec = v; }, get, setBlock, pl, ray, chunks, world, look, get inv() { return inv; }, addItem, pickup, craft, RECIPES, dbg: {scene, sun, renderer, camera, hemi, post}, treeList, get fx() { return fx; }, fellTree, dig: v => { digging = v; }, get sps() { return sps; }, life, wx, cut: cutTrees, setWx: k => { wxForce = k; }, regrow, mowed, picked, spRay, setView: (y, p) => { yaw = y; pitch = p; }, get spH() { return spH; }, spTap, run: sec => { for (let t = 0; t < sec; t += DT) { step(DT); life.step(DT); night.step(DT); lightCd = Math.max(0, lightCd - DT); storyStep(DT); daySec += DT; wxStep(DT); if ((growT -= DT) <= 0) { growT = 2; regrow(); } } }, digAt: (x, y, z) => { const got = get(x, y, z); setBlock(x, y, z, 0); addItem(BL[got].drop || got, 1); drawBar(); }};   // たしかめ用
   requestAnimationFrame(frame);
 }
 boot().catch(showErr);

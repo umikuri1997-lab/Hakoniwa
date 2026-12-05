@@ -60,6 +60,8 @@ const CRAFTP = 0.8;                      // 昼のひまなとき、作業台の
 const STORESEC = 0.8;                    // とった物を箱・材料置き場にしまうのにかかる秒
 const WEEDMAT = {weed0g: 'shina', weed0k: 'kasa', weedc: 'funba'};   // かった雑草 → 素材（草むら tuft は、なにもない）         // 昼のひまなとき：はたらく・おしゃべり（のこりは、お散歩）
 // あそび・話す
+const FIGHT = {dmg: 10, cool: 1.5};   // 火のせいれいが、なぐる強さ・間かく（秒）。この数字は Claude が置いた
+const GUARD = {dmg: 10, cool: 5.6, range: 6};   // 見張り台（Lv1）：木の矢の強さ・うつ間かく（6.7分＝時計の分を秒に）・とどく長さ（ブロック）
 const SITP = 0.12, SITSEC = 14;          // ひまなとき、いすにすわる割合・すわっている秒
 const QUIRKSEC = 8, CHASESEC = 14, DANCESEC = 10, TALKSEC = 12, NAPSEC = 25, EATSEC = 5, SHELTERSEC = 20, RAINJOYSEC = 10;
 const TALKTURN = 2.6;                    // おしゃべりで、話す番がかわる秒
@@ -85,6 +87,7 @@ const SAY = {
   water: ['お花に水をあげてるの', 'たっぷり飲んでね'],
   eat: ['もぐもぐ', 'あまい'],
   play: ['いま、あそんでるの', 'まってー'],
+  scared: ['こわい！', 'たすけて！', 'わあっ'], fight: ['えいっ', 'まけないぞ', 'あっちいけ！'],
   talk: ['それでね', 'うん、うん', 'ふふ', 'ほんと？', 'なるほど'],
   wave: ['やっ', 'おつかれ'],
   tag: ['タッチ', 'つかまえた'],
@@ -239,10 +242,21 @@ export function makeLife(c) {
   };
   // ---- 家具の使い方：ベッドでねる・いす・ベンチ・スツール・クッションにすわる ----
   // 使える席：{o（家具）, x,y,z（すわる・ねる所）, fx,fz（のる前・おりたあとに立つ、正面のマス）, key}。kind：'sit'・'sleep'
-  function seats(kind) {
+  function seats(kind, from) {
     const out = [];
     for (const o of c.furn.list) {
       const top = c.furn.info(o.id)[kind]; if (top == null) continue;
+      if (kind === 'guard') {   // 見張り台：1つの台に1人。台のまんなかの上に立つ。のぼる前は、台のまわりの いちばん近い立てる所
+        const cs = o.cells, x0 = Math.min(...cs.map(q => q[0])), z0 = Math.min(...cs.map(q => q[2])), x1 = Math.max(...cs.map(q => q[0])), z1 = Math.max(...cs.map(q => q[2]));
+        let best = null;
+        for (let X = x0 - 1; X <= x1 + 1; X++) for (let Z = z0 - 1; Z <= z1 + 1; Z++) {
+          if (X >= x0 && X <= x1 && Z >= z0 && Z <= z1) continue;
+          const y = standAt(X, Z, o.y); if (y < 0) continue;
+          const d = from ? Math.hypot(X + 0.5 - from.x, Z + 0.5 - from.z) : 0; if (!best || d < best.d) best = {X, Z, d};
+        }
+        if (best) { const [dx, dz] = FRONT[o.r]; out.push({o, x: (x0 + x1 + 1) / 2, y: o.y + top, z: (z0 + z1 + 1) / 2, fx: best.X, fz: best.Z, key: 'g' + o.x + ',' + o.y + ',' + o.z, dx, dz}); }
+        continue;
+      }
       const [dx, dz] = FRONT[o.r];
       o.cells.forEach(([cx, cy, cz]) => out.push({o, x: cx + 0.5, y: cy + top, z: cz + 0.5, fx: cx + dx, fz: cz + dz, key: 'f' + cx + ',' + cy + ',' + cz}));
     }
@@ -250,7 +264,7 @@ export function makeLife(c) {
   }
   // いちばん近い、あいている席へ行く道（なければ null）。a.seat・a.lock をきめる
   function goSeat(s, a, kind, r) {
-    const L = seats(kind).filter(q => !busy.has(q.key) && nearHome(q.x, q.z, r)).sort((p, q) => dist(p, s) - dist(q, s));
+    const L = seats(kind, s).filter(q => !busy.has(q.key) && nearHome(q.x, q.z, r)).sort((p, q) => dist(p, s) - dist(q, s));
     for (const q of L.slice(0, 3)) { const p = pathTo(s, q.fx, q.fz); if (p) { a.seat = q; a.lock = q.key; return p; } }
     return null;
   }
@@ -289,7 +303,55 @@ export function makeLife(c) {
   ACT.nap = {do: (s, a) => a.t >= NAPSEC || s.ene >= 70, mo: () => 'doze', fm: () => 'shut', sleep: true};
   // 起きる：のび → あくび
   ACT.wake = {do(s, a) { if (a.t === 0) say(s, SAY.wake); return a.t >= 5.5; }, mo: (s, a) => a.t < 3 ? 'qstretch' : 'yawn'};
-  // 夕焼け：西を向いて、地面にすわる
+  // ---- 夜：コワイノが来たとき（night.js がよぶ）----
+// にげる：コワイノから はなれる（はじめの場所のほうへ）。見えなくなって3秒したら、おわり
+ACT.flee = {
+  run: true, mo: s => s.walk ? 'chase' : 'tremble', fm: () => 'shock',
+  do(s, a, dt) {
+    const e = c.night.nearest(s, 12);
+    if (!e) { a.safe = (a.safe || 0) + dt; return a.safe > 3; }
+    a.safe = 0;
+    const h = c.home(), dx = s.x - e.x, dz = s.z - e.z, n = Math.hypot(dx, dz) || 1;
+    let tx = s.x + dx / n * 4, tz = s.z + dz / n * 4;
+    if (Math.hypot(tx - h.x, tz - h.z) > AREA) { tx = h.x; tz = h.z; }   // はんいの外へは にげない：はじめの場所へ
+    a.tgt = {x: tx, z: tz};
+    if (a.t === 0 || Math.random() < dt * 0.4) say(s, SAY.scared);
+    return a.t > 40;
+  },
+};
+// たたかう（火のせいれい）：近くのコワイノへ走って、なぐる
+ACT.fight = {
+  run: true, mo: (s, a) => a.hitT > 0 ? 'punch' : s.walk ? 'chase' : 'stand', fm: () => 'brave',
+  do(s, a, dt) {
+    const e = a.e;
+    if (!e || e.dead || !c.night.enemies.includes(e)) return true;
+    const d = Math.hypot(e.x - s.x, e.z - s.z);
+    a.hitT = (a.hitT || 0) - dt; a.cool = (a.cool || 0) - dt;
+    a.tgt = d > 0.9 ? {x: e.x, z: e.z} : {x: s.x, z: s.z};
+    if (d <= 1.1 && Math.abs(e.y - s.y) < 1.6) {
+      faceTo(s, e.x, e.z);
+      if (a.cool <= 0) { a.cool = FIGHT.cool; a.hitT = 0.5; c.night.hit(e, FIGHT.dmg, 0.4, s); say(s, SAY.fight); }
+    }
+    return a.t > 30;
+  },
+};
+// 見張り台に立つ：木の矢で、近くのコワイノをうつ
+ACT.guard = {
+  go: (s, a) => goSeat(s, a, 'guard', AREA + 10),
+  do(s, a, dt) {
+    if (!c.furn.list.includes(a.seat.o)) return true;
+    if (a.t === 0) { perch(s, a.seat); s.yaw = Math.atan2(a.seat.x - a.seat.fx - 0.5, a.seat.z - a.seat.fz - 0.5); a.cool = 1; }
+    a.cool -= dt;
+    if (a.cool <= 0) {
+      const e = c.night.nearest(s, GUARD.range);
+      if (e) { a.cool = GUARD.cool; a.shot = 0.6; faceTo(s, e.x, e.z); c.night.shoot(s, e, GUARD.dmg); } else a.cool = 0.5;
+    }
+    a.shot = (a.shot || 0) - dt;
+    return !c.night.active() && a.t > 3;
+  },
+  mo: (s, a) => (a.shot || 0) > 0 ? 'draw' : 'stand', end(s, a) { unperch(s, a.seat); },
+};
+// 夕焼け：西を向いて、地面にすわる// 夕焼け：西を向いて、地面にすわる
   ACT.sunset = {
     do(s, a) { s.yaw = -Math.PI / 2; if (a.t > 4 && !a.said && Math.random() < 0.01) { a.said = 1; say(s, SAY.sunset); } return c.hour() >= T.sunsetEnd || c.hour() < T.sunset; },
     mo: () => 'sunset', end: (s) => { s.fun = Math.min(100, s.fun + GAIN.sunset); },
@@ -516,6 +578,13 @@ export function makeLife(c) {
   function partner(s, r = 10) { return sps.filter(o => o !== s && idle(o) && dist(o, s) < r && o.ene >= TIRED && o.hun >= HUNGRY).sort((p, q) => dist(p, s) - dist(q, s))[0]; }
   function think(s) {
     const h = c.hour(), day = c.day(), rain = c.rainK() > 0.5;
+    if (c.night.active()) {
+      const e = c.night.nearest(s, 18);
+      if (e && s.el === 'fire' && start(s, 'fight', {e})) return;
+      if (e && start(s, 'guard')) return;
+      const near = c.night.nearest(s, 10);
+      if (near && start(s, 'flee')) return;
+    }
     if (isNight()) { if (h >= T.home || h < T.wake) { start(s, 'sleep') || start(s, 'nap'); return; } }
     if (h >= T.wake && h < T.wakeEnd && s.wokeD !== day) { s.wokeD = day; start(s, 'wake'); return; }
     if (s.hun < HUNGRY) { if (start(s, 'eat') || start(s, 'forage')) return; }
@@ -604,7 +673,7 @@ export function makeLife(c) {
           if (done && s.act === aa) { stop(s); s.cd.think = 0.2 + Math.random() * 0.5; }
         }
         // 夜になったら、ねる（ねる・ひるね・起きる のほかは、やめる）
-        if (night && s.act && !['sleep', 'nap', 'wake'].includes(s.act.k) && c.hour() >= T.sleep) stop(s);
+        if (night && s.act && !['sleep', 'nap', 'wake', 'flee', 'fight', 'guard'].includes(s.act.k) && c.hour() >= T.sleep) stop(s);
       }
       // すれちがいに手をふる（昼・どちらも歩いている・ひまなとき）
       if (!night && !s.react && s.walk && s.cd.wave <= 0 && (!s.act || s.act.k === 'wander')) {
@@ -705,5 +774,5 @@ export function makeLife(c) {
   }
   const V = new c.camera.position.constructor();
 
-  return {sps, init, summon, step, draw, tap, cnt, ACT, start, stop, think, findPath, standAt, SP_R, carry};
+  return {sps, init, summon, step, draw, tap, cnt, ACT, start, stop, think, findPath, standAt, SP_R, carry, react, say, isNight, SAY, faceTo};
 }

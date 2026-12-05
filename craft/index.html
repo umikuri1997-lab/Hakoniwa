@@ -52,6 +52,10 @@ button.lackb{opacity:.45}
 #jump.down{background:rgba(255,210,87,.5);transform:scale(.94)}
 #stick{position:fixed;width:104px;height:104px;margin:-52px 0 0 -52px;border-radius:50%;border:2px solid rgba(255,255,255,.7);background:rgba(22,28,48,.28);display:none;pointer-events:none}
 #stick i{position:absolute;left:31px;top:31px;width:38px;height:38px;border-radius:50%;background:rgba(255,255,255,.85)}
+#lightBtn{position:fixed;right:18px;bottom:calc(var(--s) + 126px + env(safe-area-inset-bottom));width:60px;height:60px;min-height:0;padding:0;display:none;border-radius:50%;background:rgba(255,210,87,.55);border:2px solid #fff}
+#lightBtn svg{width:30px;height:30px;fill:none;stroke:#fff;stroke-width:2.2;stroke-linecap:round}
+#lightBtn i{position:absolute;right:-2px;top:-4px;font-style:normal;font-size:11px;background:rgba(22,28,48,.8);color:#fff;border-radius:8px;padding:2px 5px;line-height:1}
+@media (pointer:coarse){#lightBtn i{display:none}}
 /* ひらく画面 */
 .sheet{position:fixed;z-index:5;inset:0;background:rgba(10,14,30,.38);display:none;align-items:center;justify-content:center}
 .sheet>div{width:max-content;max-width:calc(100vw - 12px);max-height:calc(100vh - 20px);overflow:auto;padding:16px;border-radius:16px;animation:nyu .16s cubic-bezier(.2,.9,.3,1.2)}
@@ -139,6 +143,7 @@ button.lackb{opacity:.45}
 <div id="name" class="pn show">読みこみ中…</div>
 <div id="bar" class="pn"></div>
 <button id="jump" aria-label="ジャンプ"><svg viewBox="0 0 24 24"><path d="M5 14l7-7 7 7M5 20l7-7 7 7"/></svg></button>
+<button id="lightBtn" aria-label="まもりの光"><svg viewBox="0 0 24 24"><path d="M12 2v5M12 17v5M2 12h5M17 12h5M5 5l3.5 3.5M15.5 15.5L19 19M5 19l3.5-3.5M15.5 8.5L19 5"/><circle cx="12" cy="12" r="3"/></svg><i>F</i></button>
 <div id="stick"><i></i></div>
 <div class="sheet" id="bag"><div class="pn">
   <div class="hd"><h2>もちもの</h2><button id="bagClose">とじる</button></div>
