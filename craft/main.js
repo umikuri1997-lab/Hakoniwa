@@ -1824,6 +1824,7 @@ async function boot() {
     home: () => home, hour: () => hourAt(daySec), day: dayNo, sps: () => sps, life, fx, sfx: playU, toast, addPower, setBlock, topY, furn, wxRain: () => wx.rain,
     lit: (x, y, z) => furn.list.some(o => FURN[o.id].light && Math.hypot(o.x + 0.5 - x, o.z + 0.5 - z) < 5),
     dropRecipe: (x, y, z) => { const L = [...KWR].filter(k => !pw.know[k]); if (!L.length) return; const k = L[Math.floor(Math.random() * L.length)]; pw.know[k] = true; saveT = saveT || 1; fx.sparkle(x, y, z, 14); toast('コワイノのレシピを おぼえた：' + FURN[k].n); }});
+  await night.load('./kw/');
   lightBtnShow();
   life.init(); pwShow();
   if (d && d.cnt) Object.assign(life.cnt, d.cnt);

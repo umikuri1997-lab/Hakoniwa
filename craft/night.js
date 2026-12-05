@@ -1,13 +1,21 @@
 // はこにわクラフトの夜：コワイノ（影）が、はじめの場所へ歩いてくる。せいれいをおそい、壁をこわす。
 // 数字は、はこにわぐらしの実数（js/night.js の EN・waveFor・罠）。この世界に合わせて Claude が置いた数字には「Claude」と書いた。
 import * as THREE from 'three';
+import {GLTFLoader} from '../proto3d/vendor/addons/loaders/GLTFLoader.js';
 
 // コワイノ：hp・hit＝[火のせいれいが受ける・ほかのせいれいが受ける]おなかのへり（もとの hitF・hitN の1/10）・pw＝追いはらったときのパワー・sp＝歩く速さ（ブロック/秒）
 // sp・brk（壁をこわす速さ・1秒）・ハヤカゲとカタカゲの hit は Claude が置いた
 export const EN = {
-  basic: {n: 'コカゲ', hp: 100, hit: [8, 12], pw: 4, sp: 1.3, brk: 1.5, size: 1, col: 0x3a2a5a, eye: 0xffe070},
-  fast: {n: 'ハヤカゲ', hp: 50, hit: [6, 10], pw: 3, sp: 2.6, brk: 1, size: 0.75, col: 0x2a3a6a, eye: 0x9affff},
-  brute: {n: 'カタカゲ', hp: 100, hit: [14, 20], pw: 6, sp: 1.2, brk: 2, size: 1.3, col: 0x4a2230, eye: 0xff9a70},
+  basic: {n: 'コカゲ', hp: 100, hit: [8, 12], pw: 4, sp: 1.3, brk: 1.5, size: 1, h: 0.9},
+  fast: {n: 'ハヤカゲ', hp: 50, hit: [6, 10], pw: 3, sp: 2.6, brk: 1, size: 0.75, h: 0.96},
+  brute: {n: 'カタカゲ', hp: 100, hit: [14, 20], pw: 6, sp: 1.2, brk: 2, size: 1.3, h: 1.5},
+};
+// 形は、はこにわぐらしの3Dのコワイノ（tools/art/kowaino3d/models/kg_<名前>.glb をそのまま）。色は、絵に写すときの色（kowaino_paint.py の labcol・目）。
+// 色わけの名前（マテリアル）：cloth 布・under・red 裏地・face 顔・deco かざり・pom ぽんぽん・hand 手・sleeve そで
+const PAINT = {
+  basic: {cloth: '#6f6487', under: '#2c2440', red: '#2c2440', face: '#241c33', deco: '#b9aab6', pom: '#c8bcc8', hand: '#241c33', sleeve: '#6f6487', eye: '#c2afae', ex: 0.085, ez: 0.52},
+  fast: {cloth: '#5e5480', under: '#1f1a33', red: '#1f1a33', face: '#1f1a33', deco: '#5b7fae', pom: '#5b7fae', hand: '#8a84b4', sleeve: '#5e5480', eye: '#a9c4e0', ex: 0.085, ez: 0.52},
+  brute: {cloth: '#4a4262', under: '#1b1628', red: '#1b1628', face: '#1b1628', deco: '#968a9e', pom: '#968a9e', hand: '#8c80a0', sleeve: '#4a4262', eye: '#c2afae', ex: 0.085, ez: 0.52},
 };
 const HIT_EVERY = 3;                     // せいれいをおそう間かく（秒。Claude）
 const FAINT_HUN = 10;                    // おなかがこれより少なくなると、たおれる（Claude）
@@ -32,21 +40,33 @@ export function makeNight(c) {
   const isNight = () => { const h = c.hour(); return h >= 20 || h < 6; };
   const active = () => enemies.length > 0 || (plan && plan.list.some(q => !q.done));
 
-  // ---- 姿 ----
-  const bodyGeo = new THREE.SphereGeometry(0.5, 14, 10), eyeGeo = new THREE.SphereGeometry(0.09, 8, 6), hornGeo = new THREE.ConeGeometry(0.1, 0.3, 6), barGeo = new THREE.PlaneGeometry(1, 0.1);
-  const eyeBlack = new THREE.MeshBasicMaterial({color: 0x120c1c});
+  // ---- 姿：3Dのコワイノ（load でそろえる） ----
+  const models = {};
+  const barGeo = new THREE.PlaneGeometry(1, 0.1);
+  async function load(base) {
+    const L = new GLTFLoader();
+    await Promise.all(Object.keys(EN).map(async type => {
+      const gl = await L.loadAsync(base + 'kg_' + type + '.glb'), P = PAINT[type], model = gl.scene, root = new THREE.Group(); root.add(model);   // root：モデルの外（目は、ここにつける）
+      // モデルに法線がないので、面ごとの光（flatShading）
+      model.traverse(o => { if (o.isMesh) { o.material = new THREE.MeshLambertMaterial({color: new THREE.Color(P[o.material.name] || P.cloth), emissive: 0x0c0818, flatShading: true}); o.castShadow = true; o.receiveShadow = true; } });
+      const box = new THREE.Box3().setFromObject(root), H0 = box.max.y, k = EN[type].h / H0;
+      // 目：顔の前の面に、うすい色のたての だ円（モデルに目がないので）
+      const ray = new THREE.Raycaster(), eyes = [];
+      root.updateMatrixWorld(true);
+      for (const sx of [-1, 1]) {
+        ray.set(new THREE.Vector3(P.ex * H0 * sx, P.ez * H0, 1), new THREE.Vector3(0, 0, -1));
+        const hit = ray.intersectObject(model, true)[0];   // 顔のモデルにだけあてる（先につけた目にはあてない）
+        const e = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), new THREE.MeshBasicMaterial({color: new THREE.Color(P.eye)}));
+        e.scale.set(0.03 * H0, 0.075 * H0, 0.012 * H0); e.position.set(P.ex * H0 * sx, P.ez * H0, hit ? hit.point.z + 0.002 * H0 : 0.05 * H0); root.add(e); eyes.push(e);
+      }
+      models[type] = {root, k};
+    }));
+  }
   function mesh(type) {
-    const T = EN[type], g = new THREE.Group(), body = new THREE.Group(); g.add(body);
-    const m = new THREE.Mesh(bodyGeo, new THREE.MeshLambertMaterial({color: T.col, emissive: 0x0a0618})); m.scale.set(0.62, 0.55, 0.62); m.position.y = 0.5; m.castShadow = true; body.add(m);
-    for (const sx of [-1, 1]) {
-      const e = new THREE.Mesh(eyeGeo, new THREE.MeshBasicMaterial({color: T.eye})); e.position.set(0.17 * sx, 0.58, 0.28); e.scale.set(1, 1.3, 0.8); body.add(e);
-      const p = new THREE.Mesh(eyeGeo, eyeBlack); p.position.set(0.17 * sx, 0.58, 0.34); p.scale.set(0.45, 0.8, 0.4); body.add(p);
-      const h = new THREE.Mesh(hornGeo, new THREE.MeshLambertMaterial({color: 0x1c1030})); h.position.set(0.2 * sx, 0.98, 0.02); h.rotation.z = -0.35 * sx; body.add(h);
-    }
-    for (let i = 0; i < 4; i++) { const a = i * 1.57 + 0.4, f = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), m.material); f.position.set(Math.cos(a) * 0.3, 0.1, Math.sin(a) * 0.3); f.scale.y = 0.6; body.add(f); }
-    g.scale.setScalar(T.size);
+    const g = new THREE.Group(), body = new THREE.Group(), M = models[type], m = M.root.clone(true);
+    m.scale.setScalar(M.k); body.add(m); g.add(body);
     const bar = new THREE.Group(), back = new THREE.Mesh(barGeo, new THREE.MeshBasicMaterial({color: 0x1a1020, depthTest: false, transparent: true})), fill = new THREE.Mesh(barGeo, new THREE.MeshBasicMaterial({color: 0xff6a5a, depthTest: false, transparent: true}));
-    back.renderOrder = 20; fill.renderOrder = 21; fill.position.z = 0.001; bar.add(back, fill); bar.position.y = 1.5; bar.visible = false; g.add(bar);
+    back.renderOrder = 20; fill.renderOrder = 21; fill.position.z = 0.001; bar.add(back, fill); bar.position.y = EN[type].h + 0.3; bar.visible = false; g.add(bar);
     return {g, body, bar, fill};
   }
 
@@ -156,7 +176,7 @@ export function makeNight(c) {
     return false;
   }
   function stepEnemy(e, dt) {
-    e.ph += dt; e.hitFx = (e.hitFx || 0) - dt;
+    e.ph += dt; e.hitFx = (e.hitFx || 0) - dt; e.hitFx2 = Math.max(0, (e.hitFx2 || 0) - dt * 4);
     if (e.stun > 0) { e.stun -= dt; e.m.body.rotation.z = Math.sin(e.ph * 14) * 0.12; return; }
     e.m.body.rotation.z = 0;
     if (!e.tgt || e.tgt.perch || (e.tgt.cd.faint || 0) > 0 || !c.sps().includes(e.tgt)) { e.tgt = pickTarget(e); e.repath = 0; }
@@ -183,14 +203,19 @@ export function makeNight(c) {
     e.yaw = Math.atan2(tx - e.x, tz - e.z);
     bobEnemy(e, 1);
   }
-  function bobEnemy(e, walk) { const b = walk ? Math.abs(Math.sin(e.ph * 7)) * 0.12 : Math.sin(e.ph * 2) * 0.03; e.m.body.position.y = b; e.m.body.scale.y = 1 - (walk ? Math.sin(e.ph * 14) * 0.04 : 0); }
+  // 歩く：よこにゆれる（7度）・前にかたむく（6度）・はねる／まつ：ゆっくりちぢむ（もとの動き WALK・IDLE）／なぐる：前へのめる
+  function bobEnemy(e, walk) {
+    const b = e.m.body, w = Math.sin(e.ph * 7), hitK = Math.max(0, e.hitFx2 || 0);
+    b.position.y = walk ? Math.abs(w) * 0.05 : 0; b.rotation.z = walk ? w * 0.12 : 0; b.rotation.x = (walk ? 0.1 : 0) + hitK * 0.5;
+    b.scale.y = walk ? 1 : 1 - 0.025 * (1 + Math.sin(e.ph * 2)); b.scale.x = b.scale.z = 1 / Math.sqrt(b.scale.y);
+  }
   // せいれいをおそう
   function strike(e, s) {
     const fire = s.el === 'fire', dmg = e.T.hit[fire ? 0 : 1];
     s.hun = Math.max(0, s.hun - dmg); hurt++;
     c.life.stop(s); c.life.react(s, 'talkshock', 0.9, {face: e, fm: 'shock'}); c.sfx('click', 0.5, 0.6);
     c.fx.dust(s.x, s.y + 0.4, s.z, 6, 1.2);
-    e.m.body.position.z = 0.3; setTimeout(() => { e.m.body.position.z = 0; }, 120);
+    e.hitFx2 = 1;
     if (s.hun <= FAINT_HUN) { s.cd.faint = FAINT_SEC; c.life.stop(s); c.life.react(s, 'sleepcurl', FAINT_SEC, {fm: 'shut'}); c.life.say(s, 'きゅう……'); }
     else c.life.say(s, c.life.SAY.scared);
   }
@@ -253,7 +278,7 @@ export function makeNight(c) {
     for (const e of [...enemies]) {
       stepEnemy(e, dt);
       e.m.g.position.set(e.x, e.y, e.z); e.m.g.rotation.y = e.yaw;
-      e.m.bar.position.y = 1.45 / e.T.size; e.m.bar.quaternion.copy(c.camera.quaternion).premultiply(e.m.g.quaternion.clone().invert());
+      e.m.bar.quaternion.copy(c.camera.quaternion).premultiply(e.m.g.quaternion.clone().invert());
       // とげの罠
       for (const o of c.furn.list) if (FURN_TRAP(o)) { if (o.x === Math.floor(e.x) && o.z === Math.floor(e.z) && Math.abs(o.y - e.y) < 1.5) { const k = e.trapCd = (e.trapCd || 0) - dt; if (k <= 0) { e.trapCd = TRAP.every; hit(e, TRAP.dmg, 0); c.sfx('twood', 0.4, 1.4); } } }
     }
@@ -289,5 +314,5 @@ export function makeNight(c) {
     else c.toast('朝になった。コワイノは、きえていった');
     for (const s of c.sps()) { if ((s.cd.faint || 0) > 0) { s.cd.faint = 0; if (s.react) s.react = null; } if (s.hun < 30) s.hun = 30; }
   }
-  return {enemies, step, nearest, hit, shoot, active, light, add, makePlan, get plan() { return plan; }, brkHp, isNight, get hurt() { return hurt; }};
+  return {load, enemies, step, nearest, hit, shoot, active, light, add, makePlan, get plan() { return plan; }, brkHp, isNight, get hurt() { return hurt; }};
 }
