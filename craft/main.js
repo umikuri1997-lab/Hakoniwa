@@ -1,7 +1,7 @@
 // はこにわクラフト：ブロックをほる・置く・歩く。
 // ふつうのボクセルの作り：区画（16×16）ごとに、見える面だけをメッシュにする・角の暗さ（AO）・DDA でねらうブロック・体の箱で当たり。
 import * as THREE from 'three';
-import {LOOK, blockMaterial, makeWater, makeSky, makePost} from './gfx.js';
+import {LOOK, BLKU, blockMaterial, makeWater, makeSky, makePost} from './gfx.js';
 import {makeTrees, TREEKIND} from './trees.js';
 import {makeFx} from './fx.js';
 import {Spirits} from '../js/3d/spirits.js';
@@ -10,12 +10,13 @@ import {ELS} from '../js/3d/look.js';
 import {TEX} from '../js/3d/files.js';
 import {POSE} from '../js/3d/pose-data.js';
 
-const W = 96, H = 48, CH = 16;          // 世界のはば・高さ・区画のはば（ブロック）
-const SEA = 13;                          // 水面の高さ
+const W = 176, H = 64, CH = 16;          // 世界のはば・高さ・区画のはば（ブロック）
+const SEA = 22;                          // 水面の高さ
 const REACH = 6;                         // とどく長さ（ブロック）
-const GRAV = 28, JUMPV = 8.6, WALK = 4.3, SWIM = 2.2;   // 重さ・ジャンプ・歩く速さ（ブロック/秒）
+const GRAV = 28, JUMPV = 8.6, WALK = 4.3, SWIM = 3.1;   // 重さ・ジャンプ・歩く速さ・泳ぐ速さ（ブロック/秒）
+const SINK = 0.5, RISE = 3.2;            // 水の中で、なにもしないときにしずむ速さ・ジャンプで上がる速さ（ブロック/秒）
 const PW = 0.3, PH = 1.8, EYE = 1.62;    // 体の半はば・高さ・目の高さ
-const SAVEKEY = 'hkcraft1';
+const SAVEKEY = 'hkcraft2';
 
 // ブロック：top/side/bot は面の絵（craft/tex/*.png）。t はほるのにかかる秒。drop はほったときにもらう物（ないときは同じ物）。
 const BL = [
@@ -35,9 +36,11 @@ const BL = [
   {n: 'ヘリンボーンの床', all: 'herrfloor', t: 0.8},
   {n: 'じゅうたん', all: 'carpet', t: 0.3},
   {n: '水', all: 'water', water: true, t: 0},
-  {n: '木', tree: true, t: 2.4},   // 木・しげみの幹（見えないブロック。形は trees.js のオブジェクト）
+  {n: '木', tree: true, t: 2.4},
+  {n: '砂', all: 'sand', t: 0.35},
+  {n: '雪', all: 'snow', t: 0.3},   // 木・しげみの幹（見えないブロック。形は trees.js のオブジェクト）
 ];
-const GRASS = 1, DIRT = 2, STONE = 3, GRAVEL = 5, PATH = 6, DRY = 7, LOG = 9, LEAF = 10, WATER = 15, TRUNK = 16;
+const GRASS = 1, DIRT = 2, STONE = 3, GRAVEL = 5, PATH = 6, DRY = 7, LOG = 9, LEAF = 10, WATER = 15, TRUNK = 16, SAND = 17, SNOW = 18;
 const STACK = 64;                        // ひとまとめの数
 const SLOTS = 36;                        // もちもののマス（はじめの9つが下のバー）
 // レシピ：in＝いる物と数、out＝できる物と数
@@ -73,23 +76,76 @@ function vnoise(x, z, s) {
 }
 function fbm(x, z, s) { let t = 0, a = 1, f = 1, n = 0; for (let i = 0; i < 4; i++) { t += vnoise(x * f, z * f, s + i) * a; n += a; a *= 0.5; f *= 2; } return t / n; }
 
+// 3つの向きのノイズ（洞窟）
+function hash3(x, y, z, s) { let h = (x * 374761393 + y * 1103515245 + z * 668265263 + s * 2147483647) | 0; h = (h ^ (h >>> 13)) * 1274126177 | 0; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
+function vnoise3(x, y, z, s) {
+  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+  let u = x - xi, v = y - yi, w = z - zi; u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v); w = w * w * (3 - 2 * w);
+  const L = (a, b, t) => a + (b - a) * t;
+  return L(L(L(hash3(xi, yi, zi, s), hash3(xi + 1, yi, zi, s), u), L(hash3(xi, yi + 1, zi, s), hash3(xi + 1, yi + 1, zi, s), u), v),
+    L(L(hash3(xi, yi, zi + 1, s), hash3(xi + 1, yi, zi + 1, s), u), L(hash3(xi, yi + 1, zi + 1, s), hash3(xi + 1, yi + 1, zi + 1, s), u), v), w);
+}
+const sstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+// 島の形（ブロック）
+const ISLE = {
+  R: 68, coast: 0.3,                     // 島の半径・岸のでこぼこ（半径の割合）
+  plain: 4, hill: 9,                     // 平地のうねり・丘の高さ
+  peak: 30, peakR: 30, peakAt: 0.3,      // 山の高さ・すその半径・山の場所（中心から。半径の割合）
+  mesa: 4, mesaAt: 0.56,                 // 台地（がけ）の高さ・台地になるノイズの値
+  seaDeep: 17,                           // 沖の海の深さ
+  lakeR: 8, lakeAt: 0.4, lakeDeep: 4,    // 湖の半径・場所・深さ
+  riverW: 2.6, riverDeep: 2,             // 川のはば・深さ
+  rockY: 15, snowY: 25,                  // これより高い所は岩・雪（海面から）
+  caveW: 0.05,                           // 洞窟の太さ（ノイズのはば）
+};
 function generate(seed) {
   world.fill(0);
-  const hm = new Int16Array(W * W);
+  const hm = new Int16Array(W * W), rrm = new Float32Array(W * W);
+  const c = W / 2, I = ISLE, a0 = hash(1, 2, seed) * 6.283, a1 = a0 + 2.3;
+  const pkx = c + Math.cos(a0) * I.R * I.peakAt, pkz = c + Math.sin(a0) * I.R * I.peakAt;
+  const lkx = c + Math.cos(a1) * I.R * I.lakeAt, lkz = c + Math.sin(a1) * I.R * I.lakeAt;
+  const ux = Math.cos(a1), uz = Math.sin(a1);
   for (let z = 0; z < W; z++) for (let x = 0; x < W; x++) {
-    const base = fbm(x / 40, z / 40, seed);
-    const hill = Math.pow(fbm(x / 22, z / 22, seed + 9), 2);
-    hm[z * W + x] = Math.max(2, Math.min(H - 12, Math.round(6 + base * 14 + hill * 16)));
+    const rr = Math.hypot(x - c, z - c) / (I.R * (1 - I.coast / 2 + I.coast * fbm(x / 34, z / 34, seed + 3)));   // 0＝中心、1＝岸
+    let h;
+    if (rr < 1) {
+      let land = SEA + 2 + fbm(x / 28, z / 28, seed) * I.plain + Math.pow(fbm(x / 18, z / 18, seed + 9), 2) * I.hill;
+      const m = Math.max(0, 1 - Math.hypot(x - pkx, z - pkz) / I.peakR), ridge = 1 - Math.abs(fbm(x / 16, z / 16, seed + 20) * 2 - 1);
+      land += m * m * (3 - 2 * m) * I.peak * (0.55 + 0.45 * ridge);
+      land += I.mesa * sstep(I.mesaAt, I.mesaAt + 0.025, fbm(x / 22, z / 22, seed + 30)) * sstep(0.1, 0.35, 1 - rr);
+      h = SEA + 1 + (land - SEA - 1) * sstep(1, 0.72, rr);
+      // 湖と、湖から海へながれる川
+      const ld = Math.hypot(x - lkx, z - lkz) / I.lakeR;
+      if (ld < 1.5) h = (SEA - I.lakeDeep) + (h - SEA + I.lakeDeep) * sstep(0.6, 1.5, ld);
+      const t = (x - lkx) * ux + (z - lkz) * uz, sd = (x - lkx) * -uz + (z - lkz) * ux - Math.sin(t / 7) * 4 - (fbm(t / 12, 0.5, seed + 60) - 0.5) * 9;
+      if (t > 0) { const rd = Math.abs(sd) / I.riverW; if (rd < 2.2) h = Math.min(h, (SEA - I.riverDeep) + (h - SEA + I.riverDeep) * sstep(0.8, 2.2, rd)); }
+    } else {
+      h = SEA + 1 - sstep(1, 1.45, rr) * I.seaDeep + (fbm(x / 11, z / 11, seed + 40) - 0.5) * 6 * sstep(1.04, 1.25, rr);
+    }
+    hm[z * W + x] = Math.max(3, Math.min(H - 8, Math.round(h))); rrm[z * W + x] = rr;
   }
+  const hAt = (x, z) => hm[Math.max(0, Math.min(W - 1, z)) * W + Math.max(0, Math.min(W - 1, x))];
   for (let z = 0; z < W; z++) for (let x = 0; x < W; x++) {
-    const h = hm[z * W + x];
-    const beach = h <= SEA + 1;
-    const dry = fbm(x / 30, z / 30, seed + 50) > 0.6;   // かわいた土の野原
+    const h = hm[z * W + x], rr = rrm[z * W + x], up = h - SEA;
+    const steep = Math.max(Math.abs(h - hAt(x + 1, z)), Math.abs(h - hAt(x - 1, z)), Math.abs(h - hAt(x, z + 1)), Math.abs(h - hAt(x, z - 1)));
+    const jit = (hash(x, z, seed + 44) - 0.5) * 3;
+    const dry = fbm(x / 30, z / 30, seed + 50) > 0.62;   // かわいた土の野原
+    // 上の面と、そのすぐ下
+    let top, sub;
+    if (up <= 0) { top = sub = up < -11 ? STONE : fbm(x / 7, z / 7, seed + 46) > 0.66 ? GRAVEL : SAND; }
+    else if (up <= 2) top = sub = SAND;
+    else if (up + jit > I.snowY) { top = SNOW; sub = STONE; }
+    else if (up + jit > I.rockY || steep >= 3) { top = sub = steep >= 3 && up + jit <= I.rockY && hash(x, z, seed + 47) < 0.3 ? GRAVEL : STONE; }
+    else if (dry) top = sub = DRY;
+    else { top = GRASS; sub = DIRT; }
+    const cave = rr < 0.93 && up > 3;
     for (let y = 0; y <= h; y++) {
       let id = STONE;
-      if (y === h) id = beach ? PATH : dry ? DRY : GRASS;
-      else if (y >= h - 3) id = beach ? PATH : dry ? DRY : DIRT;
+      if (y === h) id = top;
+      else if (y >= h - 3) id = sub;
       else if (vnoise(x / 5 + y * 3.1, z / 5, seed + 33) > 0.8) id = GRAVEL;   // 石の中の砂利のかたまり
+      // 洞窟：2つのノイズが、どちらもまん中に近い所（ほそい通り道）。上の面の近くと、底はほらない
+      if (cave && y >= 4 && y <= h - 3 && Math.abs(vnoise3(x / 13, y / 9, z / 13, seed + 80) - 0.5) < I.caveW && Math.abs(vnoise3(x / 13, y / 9, z / 13, seed + 81) - 0.5) < I.caveW) id = 0;
       world[idx(x, y, z)] = id;
     }
     for (let y = h + 1; y <= SEA; y++) world[idx(x, y, z)] = WATER;
@@ -101,7 +157,8 @@ function generate(seed) {
     if (x < 3 || z < 3 || x >= W - 3 || z >= W - 3) continue;
     const h = hm[z * W + x], top = world[idx(x, h, z)], r = hash(gx, gz, seed + 77), r2 = hash(gx, gz, seed + 78);
     let kind = null;
-    if (top === GRASS) kind = r < TREEP.oak ? 'oak' : r < TREEP.oak + TREEP.fruit ? 'fruit' : r < TREEP.oak + TREEP.fruit + TREEP.berry ? 'berry' : null;
+    const oakP = fbm(x / 26, z / 26, seed + 90) > FOREST.at ? FOREST.oak : TREEP.oak;
+    if (top === GRASS) kind = r < oakP ? 'oak' : r < TREEP.oak ? 'oak' : r < TREEP.oak + TREEP.fruit ? 'fruit' : r < TREEP.oak + TREEP.fruit + TREEP.berry ? 'berry' : null;
     else if (top === DRY && r < TREEP.dead) kind = 'dead';
     if (!kind || h + 5 >= H) continue;
     const t = {id: treeList.length, x, y: h + 1, z, kind, rot: r2 * 6.283, sc: 0.85 + hash(gx, gz, seed + 79) * 0.35};
@@ -110,6 +167,7 @@ function generate(seed) {
 }
 // 木のますの大きさ・しゅるいごとの生える割合
 const TREECELL = 5, TREEP = {oak: 0.16, fruit: 0.04, berry: 0.07, dead: 0.14};
+const FOREST = {at: 0.52, oak: 0.62};     // 森になる所（ノイズがこれより上）と、そこでオークの生える割合
 const treeList = [], treeAt = new Map();   // 木のならび・幹のブロックの場所 → 木
 let cutTrees = new Set();                  // たおした木の番号（セーブする）
 function plantTrunks() {
@@ -153,8 +211,8 @@ const SAMPLES = {
   chop: ['1d86cabda1', '676cf2fa6d', 'a8dd704564'], treefall: ['9d8376a84b'], splash: ['05adadaa1c'], joyc: ['658e945ea5'],
 };
 // ブロックの材質（ほる・置く音）と、上を歩く足音
-const BMAT = {1: 'tsoil', 2: 'tsoil', 3: 'tstone', 4: 'tstone', 5: 'tsoil', 6: 'tsoil', 7: 'tsoil', 8: 'twood', 9: 'twood', 10: 'tgrass', 11: 'tstone', 12: 'tstone', 13: 'twood', 14: 'tcloth'};
-const BFOOT = {1: 'fgrass', 2: 'fsoil', 3: 'fstone', 4: 'fstone', 5: 'fsoil', 6: 'fsoil', 7: 'fsoil', 8: 'fwood', 9: 'fwood', 10: 'fgrass', 11: 'fstone', 12: 'fstone', 13: 'fwood', 14: 'fcloth'};
+const BMAT = {1: 'tsoil', 2: 'tsoil', 3: 'tstone', 4: 'tstone', 5: 'tsoil', 6: 'tsoil', 7: 'tsoil', 8: 'twood', 9: 'twood', 10: 'tgrass', 11: 'tstone', 12: 'tstone', 13: 'twood', 14: 'tcloth', 17: 'tsoil', 18: 'tsoil'};
+const BFOOT = {1: 'fgrass', 2: 'fsoil', 3: 'fstone', 4: 'fstone', 5: 'fsoil', 6: 'fsoil', 7: 'fsoil', 8: 'fwood', 9: 'fwood', 10: 'fgrass', 11: 'fstone', 12: 'fstone', 13: 'fwood', 14: 'fcloth', 17: 'fsoil', 18: 'fsoil'};
 const FOOTSTEP = 1.6;                    // 何ブロック歩くごとに足音
 const FOOTVOL = 0.3;                     // 自分の足音の大きさ
 const HITMS = 250;                       // ほっているあいだ、たたく音の間（ミリ秒）
@@ -283,6 +341,7 @@ function applyDay(under, now) {
   if (!under) scene.fog.color.copy(skyHor);
   if (water) {
     const wu = water.u;
+    BLKU.uT.value = now / 1000; BLKU.uSea.value = SEA;
     wu.uT.value = now / 1000; wu.uSunDir.value.copy(sunDir); wu.uSunC.value.copy(sun.color).multiplyScalar(day ? 1 : 0.5); wu.uAmbC.value.copy(hemi.color);
     wu.uHor.value.copy(skyHor); wu.uTop.value.copy(skyTop);
     wu.fogColor.value.copy(scene.fog.color); wu.fogNear.value = scene.fog.near; wu.fogFar.value = scene.fog.far;
@@ -293,16 +352,18 @@ function applyDay(under, now) {
 }
 
 const texNames = [...new Set(BL.slice(1).filter(b => !b.tree).flatMap(b => b.all ? [b.all] : [b.top, b.side, b.bot]))];
+const TEXPX = 128;                        // 1ブロックの絵の大きさ（px。tools/craft/make_tex.py と同じ）
 const tex = {}, mats = {};
 let water = null, trees = null, fx = null;
 function loadTex() {
   const ld = new THREE.TextureLoader();
   return Promise.all(texNames.map(n => new Promise((ok, ng) => ld.load('tex/' + n + '.png', t => {
     t.colorSpace = THREE.SRGBColorSpace;
-    t.magFilter = THREE.NearestFilter;
-    t.minFilter = THREE.NearestMipmapLinearFilter;
+    t.magFilter = THREE.LinearFilter;
+    t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.anisotropy = 4;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.repeat.set(32 / t.image.width, 32 / t.image.height);   // 1ブロック＝32ドット
+    t.repeat.set(TEXPX / t.image.width, TEXPX / t.image.height);
     tex[n] = t; ok();
   }, undefined, () => ng(new Error(n + '.png が読めない'))))));
 }
@@ -322,6 +383,7 @@ const FACES = [
   {d: [0, 0, 1], c: [[0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]], k: 'side', uv: p => [p[0], p[1]]},
 ];
 const AOC = [0.45, 0.62, 0.8, 1];        // 角の暗さ（まわりのふさがりの数 3〜0）
+const COVER = {dark: 0.3, side: 0.07};   // 屋根の下・洞窟の明るさ：まっくらな所・まわりの空の見える列1つごとに足す分
 const faceTex = (b, k) => b.all || b[k];
 
 function showFace(id, nb) {
@@ -332,12 +394,17 @@ function showFace(id, nb) {
 }
 
 const NC = W / CH;
+const OCEAN_FAR = 500;                  // 島の外の海を、世界のはしからどこまでひろげるか（ブロック）
 const chunks = [];                      // [cx+cz*NC] = Group
 function buildChunk(cx, cz) {
   const key = cx + cz * NC;
   if (chunks[key]) { scene.remove(chunks[key]); chunks[key].children.forEach(m => m.geometry.dispose()); }
   const buf = {};
   const x0 = cx * CH, z0 = cz * CH;
+  // 列ごとの、いちばん上のふさがったブロック（まわり2マスまで）：それより下の面は、屋根の下・洞窟
+  const CW = CH + 4, colTop = new Int16Array(CW * CW);
+  for (let z = 0; z < CW; z++) for (let x = 0; x < CW; x++) { let y = H - 1; while (y >= 0 && !opaque(get(x0 + x - 2, y, z0 + z - 2))) y--; colTop[z * CW + x] = y; }
+  const open = (x, y, z) => y > colTop[(z - z0 + 2) * CW + x - x0 + 2] ? 1 : 0;
   for (let y = 0; y < H; y++) for (let z = z0; z < z0 + CH; z++) for (let x = x0; x < x0 + CH; x++) {
     const id = world[idx(x, y, z)];
     if (!id || id === TRUNK) continue;
@@ -350,6 +417,10 @@ function buildChunk(cx, cz) {
       const o = buf[tn] || (buf[tn] = {p: [], n: [], u: [], c: [], i: [], q: [], e: [], w: []});
       const base = o.p.length / 3;
       const ao = [];
+      // 空が見えるか：見えないときは、まわり8列の空の見える割合で暗くする
+      let sky = 1;
+      if (!open(nx, ny, nz)) { let n = 0; for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) n += open(nx + dx, ny, nz + dz); sky = COVER.dark + n * COVER.side; }
+      const wet = sky === 1 && get(nx, ny, nz) === WATER ? (f.d[1] > 0 ? 1 : 0.5) : 0;
       // 接する2つの向き
       const ax = f.d[0] ? [1, 2] : f.d[1] ? [0, 2] : [0, 1];
       // 出っぱった辺（となりに同じ面がつづかない辺）：角のてりをつける
@@ -364,7 +435,7 @@ function buildChunk(cx, cz) {
         o.n.push(f.d[0], f.d[1], f.d[2]);
         const uv = f.uv([px, py, pz]);
         o.u.push(uv[0], uv[1]);
-        o.q.push(c[ax[0]], c[ax[1]]); o.e.push(ed[0], ed[1], ed[2], ed[3]);
+        o.q.push(c[ax[0]], c[ax[1]], wet); o.e.push(ed[0], ed[1], ed[2], ed[3]);
         if (b.water) {
           // 深さ（下につづく水の数）と、岸に近いか（この角のまわり4マスに、水でない物があるか）
           let dep = 0; while (dep < 4 && get(x, y - 1 - dep, z) === WATER) dep++;
@@ -379,7 +450,7 @@ function buildChunk(cx, cz) {
         const a = opaque(get(...s1)) ? 1 : 0, bb = opaque(get(...s2)) ? 1 : 0, cc = opaque(get(...s3)) ? 1 : 0;
         const lv = a && bb ? 0 : 3 - a - bb - cc;
         ao.push(lv);
-        const l = AOC[lv];
+        const l = AOC[lv] * sky;
         o.c.push(l, l, l);
       }
       if (ao[0] + ao[3] > ao[1] + ao[2]) o.i.push(base, base + 1, base + 3, base, base + 3, base + 2);
@@ -396,7 +467,7 @@ function buildChunk(cx, cz) {
     geo.setAttribute('color', new THREE.Float32BufferAttribute(o.c, 3));
     geo.setIndex(o.i);
     if (tn === 'water') geo.setAttribute('aW', new THREE.Float32BufferAttribute(o.w, 2));
-    else { geo.setAttribute('aQ', new THREE.Float32BufferAttribute(o.q, 2)); geo.setAttribute('aEdge', new THREE.Float32BufferAttribute(o.e, 4)); }
+    else { geo.setAttribute('aQ', new THREE.Float32BufferAttribute(o.q, 3)); geo.setAttribute('aEdge', new THREE.Float32BufferAttribute(o.e, 4)); }
     const m = new THREE.Mesh(geo, matFor(tn));
     if (tn === 'water') m.renderOrder = 1; else { m.castShadow = true; m.receiveShadow = true; }
     g.add(m);
@@ -411,7 +482,7 @@ function setBlock(x, y, z, id) {
   const cx = Math.floor(x / CH), cz = Math.floor(z / CH);
   const todo = new Set([cx + ',' + cz]);
   // さかいのブロックは、となりの区画の面・角の暗さもかわる
-  for (const dx of [-1, 0, 1]) for (const dz of [-1, 0, 1]) {
+  for (const dx of [-2, 0, 2]) for (const dz of [-2, 0, 2]) {
     const X = Math.floor((x + dx) / CH), Z = Math.floor((z + dz) / CH);
     if (X >= 0 && Z >= 0 && X < NC && Z < NC) todo.add(X + ',' + Z);
   }
@@ -435,8 +506,14 @@ function findGrass(cx, cz, skip) {
   }
   return {x: cx, z: cz};
 }
+// はじめの場所：山の反対がわの平地
+function startCell() {
+  const a = hash(1, 2, seed) * 6.283 + Math.PI;
+  return findGrass(Math.round(W / 2 + Math.cos(a) * ISLE.R * START_AT), Math.round(W / 2 + Math.sin(a) * ISLE.R * START_AT));
+}
+const START_AT = 0.38;                   // はじめの場所（中心から。半径の割合）
 function spawn() {
-  const {x, z} = findGrass(W >> 1, W >> 1);
+  const {x, z} = startCell();
   pl.x = x + 0.5; pl.z = z + 0.5; pl.y = topY(x, z) + 1; pl.vx = pl.vy = pl.vz = 0;
 }
 function hitsAt(x, y, z, r = PW, h = PH) {
@@ -451,6 +528,7 @@ const inWater = () => get(Math.floor(pl.x), Math.floor(pl.y + 0.4), Math.floor(p
 
 const keys = {};
 let stepD = 0, wasWet = false, landDip = 0, bobAmt = 0;   // 足音までの道のり・水の中だったか・着地のしずみ・歩きのゆれの大きさ
+const DIVE_PITCH = -0.45;                 // 水面で、これより下を向いて進むと、もぐる（ラジアン）
 const BOB = 0.04;                        // 歩くときの目のゆれ（ブロック）
 const mv = {x: 0, z: 0};               // スティック（-1〜1）
 let jumpHeld = false;
@@ -459,6 +537,9 @@ function step(dt) {
   let mvx = mv.x, fz = mv.z;
   if (keys.KeyW) fz += 1; if (keys.KeyS) fz -= 1; if (keys.KeyA) mvx -= 1; if (keys.KeyD) mvx += 1;
   const len = Math.hypot(mvx, fz); if (len > 1) { mvx /= len; fz /= len; }
+  const head = get(Math.floor(pl.x), Math.floor(pl.y + EYE), Math.floor(pl.z)) === WATER;   // 顔まで水の中
+  const dive = wet && (head || pitch < DIVE_PITCH) ? fz * Math.sin(pitch) : 0;                // 見ている向きへ泳ぐ（上下）
+  if (dive) { fz *= Math.cos(pitch); }
   const sp = wet ? SWIM : WALK;
   const sn = Math.sin(yaw), cs = Math.cos(yaw);
   // 前は -z（カメラの向き）
@@ -468,8 +549,9 @@ function step(dt) {
   pl.vz += (tz - pl.vz) * Math.min(1, 12 * k * dt);
   const jump = jumpHeld || keys.Space;
   if (wet) {
-    pl.vy -= GRAV * 0.25 * dt; pl.vy = Math.max(pl.vy, -3);
-    if (jump) pl.vy = Math.min(pl.vy + 20 * dt, 3.2);
+    // 水面ではうかぶ。顔まで入ると、ゆっくりしずむ。見ている向きに進むと、もぐる・うかぶ。ジャンプで上がる
+    const ty = jump ? RISE : dive ? dive * SWIM : head ? -SINK : 0;
+    pl.vy += (ty - pl.vy) * Math.min(1, 6 * dt);
   } else {
     pl.vy -= GRAV * dt; pl.vy = Math.max(pl.vy, -40);
     if (jump && pl.ground) pl.vy = JUMPV;
@@ -538,7 +620,7 @@ function spirit3dHeight() {
   return h;
 }
 function spInit() {
-  const c = home = findGrass(W >> 1, W >> 1);   // はじめの場所
+  const c = home = startCell();   // はじめの場所
   sps.length = 0;
   const used = new Set([c.x + ',' + c.z]);   // ひとりずつ、べつのマスに
   ELS.forEach((el, i) => {
@@ -760,21 +842,21 @@ const iconCache = {};
 function icon(id) {
   if (iconCache[id]) return iconCache[id];
   const b = BL[id], c = document.createElement('canvas');
-  c.width = c.height = 36;
+  c.width = c.height = 72;
   const g = c.getContext('2d');
-  g.imageSmoothingEnabled = false;
+  g.scale(2, 2);
   const img = k => tex[faceTex(b, k)].image;
   // 上の面（ひしがた）
-  g.setTransform(0.5, 0.25, -0.5, 0.25, 18, 2); g.drawImage(img('top'), 0, 0, 32, 32, 0, 0, 34, 34);
+  g.setTransform(1, 0.5, -1, 0.5, 36, 4); g.drawImage(img('top'), 0, 0, TEXPX, TEXPX, 0, 0, 34, 34);
   // 左の面
-  g.setTransform(0.5, 0.25, 0, 0.56, 1, 10.5); g.drawImage(img('side'), 0, 0, 32, 32, 0, 0, 34, 34);
+  g.setTransform(1, 0.5, 0, 1.12, 2, 21); g.drawImage(img('side'), 0, 0, TEXPX, TEXPX, 0, 0, 34, 34);
   g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(0, 0, 34, 34);
   // 右の面
-  g.setTransform(0.5, -0.25, 0, 0.56, 18, 19); g.drawImage(img('side'), 0, 0, 32, 32, 0, 0, 34, 34);
+  g.setTransform(1, -0.5, 0, 1.12, 36, 38); g.drawImage(img('side'), 0, 0, TEXPX, TEXPX, 0, 0, 34, 34);
   g.fillStyle = 'rgba(0,0,0,.34)'; g.fillRect(0, 0, 34, 34);
   return (iconCache[id] = c);
 }
-function iconCopy(id) { const s = icon(id), c = document.createElement('canvas'); c.width = c.height = 36; c.getContext('2d').drawImage(s, 0, 0); return c; }
+function iconCopy(id) { const s = icon(id), c = document.createElement('canvas'); c.width = c.height = 72; c.getContext('2d').drawImage(s, 0, 0); return c; }
 function slotEl(it, on) {
   const d = document.createElement('div');
   d.className = 'slot' + (on ? ' on' : '');
@@ -825,10 +907,10 @@ function drawBag() {
     const row = document.createElement('div'); row.className = 'rc';
     row.appendChild(iconCopy(r.out[0]));
     const t = document.createElement('div');
-    t.innerHTML = BL[r.out[0]].n + '（' + r.out[1] + '）<br>' + r.in.map(([id, n]) => {
+    t.innerHTML = BL[r.out[0]].n + '（' + r.out[1] + '）<br><small>' + r.in.map(([id, n]) => {
       const have = count(id);
       return '<span' + (have < n ? ' class="lack"' : '') + '>' + BL[id].n + '（' + have + '/' + n + '）</span>';
-    }).join(' ');
+    }).join(' ') + '</small>';
     row.appendChild(t);
     const bt = document.createElement('button');
     bt.textContent = 'つくる';
@@ -886,10 +968,10 @@ $('jump').style.display = touchUI ? 'block' : 'none';
 
 let paused = true;
 const clockEl = $('clockT'), clockIc = $('clockIc');
-// 時計のしるし：ドットの日と月（1ドット＝2px）
+// 時計のしるし：日と月
 const CLOCK_IC = {
-  day: '<svg viewBox="0 0 10 10" shape-rendering="crispEdges"><path d="M4 0h2v1h-2zM4 9h2v1h-2zM0 4h1v2h-1zM9 4h1v2h-1zM1 1h1v1h-1zM8 1h1v1h-1zM1 8h1v1h-1zM8 8h1v1h-1zM4 2h2v1h-2zM3 3h4v4h-4zM2 4h1v2h-1zM7 4h1v2h-1zM4 7h2v1h-2z"/></svg>',
-  night: '<svg viewBox="0 0 10 10" shape-rendering="crispEdges"><path d="M4 1h3v1h-3zM3 2h2v1h-2zM2 3h2v4h-2zM3 7h2v1h-2zM4 8h4v1h-4zM4 6h1v1h-1zM5 7h3v1h-3zM8 6h1v2h-1z"/></svg>',
+  day: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1" stroke="#ffd257" stroke-width="2.2" stroke-linecap="round"/></svg>',
+  night: '<svg viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg>',
 };
 const DAY_FROM = 6, DAY_TO = 18;
 let clockKind = '';
@@ -1044,7 +1126,7 @@ function frame(now) {
   const under = get(Math.floor(camera.position.x), Math.floor(camera.position.y), Math.floor(camera.position.z)) === WATER;
   if (under) scene.fog.color.setHex(0x3f78a8);
   if (!paused) daySec += el;
-  scene.fog.near = under ? 1 : 40; scene.fog.far = under ? 14 : 90;
+  scene.fog.near = under ? 1 : 40; scene.fog.far = under ? 26 : 110;
   const h = applyDay(under, now);
   const ct = Math.floor(h) + ':' + String(Math.floor(h % 1 * 6) * 10).padStart(2, '0');
   if (clockEl.textContent !== ct) clockEl.textContent = ct;
@@ -1076,6 +1158,15 @@ async function boot() {
   trees = await makeTrees({scene, get, solid, hash, fbm, W, H, CH, shadowDirty: () => { renderer.shadowMap.needsUpdate = true; }});
   for (const t of treeList) if (!cutTrees.has(t.id)) trees.add(t);
   for (let cz = 0; cz < NC; cz++) for (let cx = 0; cx < NC; cx++) buildChunk(cx, cz);
+  // 島の外の海：世界のはしから先へ、水面だけをひろげる
+  {
+    const far = OCEAN_FAR, y = SEA + 0.88, p = [], w = [], n = [];
+    const quad = (x0, z0, x1, z1) => { p.push(x0, y, z1, x1, y, z1, x0, y, z0, x0, y, z0, x1, y, z1, x1, y, z0); for (let i = 0; i < 6; i++) { w.push(1, 0); n.push(0, 1, 0); } };
+    quad(-far, -far, W + far, 0); quad(-far, W, W + far, W + far); quad(-far, 0, 0, W); quad(W, 0, W + far, W);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); geo.setAttribute('aW', new THREE.Float32BufferAttribute(w, 2));
+    const m = new THREE.Mesh(geo, matFor('water')); m.renderOrder = 1; m.frustumCulled = false; scene.add(m);
+  }
   if (d && d.p) { [pl.x, pl.y, pl.z, yaw, pitch] = d.p; if (hitsAt(pl.x, pl.y, pl.z)) spawn(); } else spawn();
   if (d && Array.isArray(d.inv) && d.inv.length === SLOTS) inv = d.inv;
   if (d && d.daySec >= 0) daySec = d.daySec;
