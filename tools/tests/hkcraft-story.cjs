@@ -57,6 +57,14 @@ const MIME={'.html':'text/html','.js':'text/javascript','.json':'application/jso
     near('campfire',2);go();out.a3=[goal(),sp.stage];
     C.welcome();C.run(1);adv();out.a4=goal();
     near('jar',3);go();out.a5=[goal(),sp.stage];
+    // 5b：大きなかげのあと・オオカゲ・こもれびのまもり
+    out.k0=goal();adv();C.run(1);adv();out.kg1=[S.st.kg&&S.st.kg.mark,goal()];
+    C.setDay(Math.floor(C.daySec/1200+1)*1200+60);C.run(2);out.k2=S.st.kg.mark&&S.st.kg.mark.length;
+    C.pl.x=S.st.kg.mark[0]+0.5;C.pl.z=S.st.kg.mark[2]+0.5;C.pl.y=S.st.kg.mark[1];C.run(1);out.k3=S.st.kg.look;
+    C.setDay(Math.floor(C.daySec/1200)*1200+620);C.run(2);adv();C.run(2);adv();C.run(2);adv();out.k4=goal();   // 18時すぎ → フタバの話 → 目標
+    adv();out.oo=[goal(),S.st.bossWarn!=null];
+    S.st.tot=Math.max(S.st.tot,40);S.st.kills=(S.st.kills||0)+10;S.st.bossKills=1;C.run(1);adv();C.run(2);adv();C.run(2);adv();out.gl=goal();
+    adv();S.st.guardUsed=true;C.run(1);adv();C.run(2);adv();C.run(2);adv();out.gl2=goal();out.guardOn=S.st.guard;
     C.welcome();C.run(1);adv();out.a6=goal();
     near('swing',-3);go();out.a7=[goal(),sp.stage];
     out.kite0=[S.GOALS[S.st.i].id,document.getElementById('goalH').textContent];C.addItem(C.MATID.eda,3);C.addItem(C.MATID.shina,3);C.run(1);adv();out.kite1=goal();C.addItem(C.MATID.shina,1);C.run(1);adv();out.a8=goal();out.eda=cnt(C.MATID.eda);
@@ -71,10 +79,10 @@ const MIME={'.html':'text/html','.js':'text/javascript','.json':'application/jso
   assert.equal(r.g8,'見張り台ととげの罠を置こう');assert.equal(r.w0,'1:10');assert.deepEqual(r.w1,[false,'見張り台ととげの罠を置こう']);assert.equal(r.gw,'ききょうを植えて、土の力をためよう');assert.equal(r.seed,5);assert.equal(r.k1,false);assert.equal(r.g9,'神殿で、土のせいれいをむかえよう');
   assert.equal(r.g10,'切り株の下で');assert.deepEqual(r.stump,[true,0]);assert.match(r.h0,/木箱/);assert.equal(r.still,'切り株の下で');
   assert.deepEqual(r.a1,['火のせいれいをむかえよう',0]);assert.equal(r.a2,'燃やさない火');assert.deepEqual(r.a3,['水のせいれいをむかえよう',1]);assert.equal(r.a4,'根まで届く水');
-  assert.deepEqual(r.a5,['風のせいれいをむかえよう',2]);assert.equal(r.a6,'葉ずれの向こう');assert.deepEqual(r.a7,['空からのながめ',3]);
+  assert.deepEqual(r.a5,['大きなかげのあとを調べよう',2]);assert.equal(r.kg1[0],null);assert.equal(r.k2,3);assert.equal(r.k3,true);assert.equal(r.k4,'オオカゲから村を守ろう');assert.deepEqual(r.oo,['オオカゲから村を守ろう',true]);assert.equal(r.gl,'こもれびのまもり');assert.equal(r.gl2,'風のせいれいをむかえよう');assert.equal(r.guardOn,true);assert.equal(r.a6,'葉ずれの向こう');assert.deepEqual(r.a7,['空からのながめ',3]);
   assert.equal(r.kite0[0],'kite');assert.equal(r.kite1,'空からのながめ');assert.equal(r.a8,'この木を、御神木に育てよう');assert.equal(r.eda,0);
-  assert.deepEqual(r.a9,['じゆうにあそぼう',4]);assert.deepEqual(r.end,[20,'rest',20]);assert.ok(r.scene>=5);
+  assert.deepEqual(r.a9,['じゆうにあそぼう',4]);assert.deepEqual(r.end,[23,'rest',23]);assert.ok(r.scene>=5);
   // セーブ：もう一度ひらいても、はじまりを やりなおさない
-  await open();const a=await p.evaluate(()=>[CRAFT.story.on,CRAFT.story.st.i,CRAFT.story.goal()]);assert.deepEqual(a,[false,20,'じゆうにあそぼう']);
-  assert.deepEqual(errs,[]);await b.close();console.log('hkcraft story: prologue, dream, intro, 20 goals, gives, save');
+  await open();const a=await p.evaluate(()=>[CRAFT.story.on,CRAFT.story.st.i,CRAFT.story.goal()]);assert.deepEqual(a,[false,23,'じゆうにあそぼう']);
+  assert.deepEqual(errs,[]);await b.close();console.log('hkcraft story: prologue, dream, intro, 23 goals, gives, save');
 })().catch(e=>{console.error(e);process.exit(1)});
