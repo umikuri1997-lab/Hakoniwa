@@ -134,8 +134,16 @@ export function makeFx(ctx) {
   const faceMats = {};
   const faceMat = n => faceMats[n] || (faceMats[n] = new THREE.MeshLambertMaterial({map: tex[n], alphaTest: n === 'leaves' ? 0.5 : 0}));
   const matsOf = id => { if (dropMats[id]) return dropMats[id]; const b = BL[id], s = faceMat(b.all || b.side), t = faceMat(b.all || b.top), u = faceMat(b.all || b.bot); return (dropMats[id] = [s, s, t, u, s, s]); };
+  // ブロックでない物（素材・家具）：形を、はば size のはこに入る大きさにして、まん中を原点に
+  function thingObj(id, size) {
+    const src = ctx.thing(id), box = new THREE.Box3().setFromObject(src), sz = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+    const k = size / Math.max(sz.x, sz.y, sz.z), g = new THREE.Group();
+    src.position.sub(c); g.add(src); g.scale.setScalar(k);
+    g.traverse(o => { o.castShadow = true; });
+    return g;
+  }
   function dropItem(id, n, x, y, z, vx = rnd(-1.2, 1.2), vy = rnd(2.5, 4), vz = rnd(-1.2, 1.2)) {
-    const m = new THREE.Mesh(dropGeo, matsOf(id)); m.castShadow = true; scene.add(m);
+    const m = ctx.thing(id) ? thingObj(id, FX.dropSize * 1.5) : new THREE.Mesh(dropGeo, matsOf(id)); m.castShadow = true; scene.add(m);
     drops.push({id, n, x, y, z, vx, vy, vz, age: 0, m, spin: rnd(0, 6), wait: 0});
   }
   function collectAll() { for (const d of drops) { ctx.pickup(d.id, d.n, true); scene.remove(d.m); } drops.length = 0; }
@@ -146,7 +154,7 @@ export function makeFx(ctx) {
   const handGeo = new THREE.BoxGeometry(0.11, 0.11, 0.11);
   let handMesh = null, handId = 0, swingT = 9, switchT = 9, placeT = 9, bobPh = 0;
   const hand = {
-    set(id) { if (id === handId) return; handId = id; switchT = 0; if (handMesh) { handScene.remove(handMesh); handMesh = null; } if (id) { handMesh = new THREE.Mesh(handGeo, matsOf(id)); handScene.add(handMesh); } },
+    set(id) { if (id === handId) return; handId = id; switchT = 0; if (handMesh) { handScene.remove(handMesh); handMesh = null; } if (id) { handMesh = ctx.thing(id) ? thingObj(id, 0.16) : new THREE.Mesh(handGeo, matsOf(id)); handScene.add(handMesh); } },
     swing() { swingT = 0; }, place() { placeT = 0; },
   };
   const HV = new THREE.Vector3(), HQ = new THREE.Quaternion(), HE = new THREE.Euler();
