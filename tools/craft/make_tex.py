@@ -229,7 +229,54 @@ save(side, 'grass_side')
 
 save(stone_rgb(), 'granite')
 save(cells_rgb(0, 4, [(104, 104, 104), (128, 127, 124), (150, 148, 142), (166, 162, 154)], grid=(4, 4), jit=0.75), 'cobble')
-save(cells_rgb(0, 5, [(128, 118, 108), (156, 146, 134), (182, 170, 154), (204, 192, 176)], gap=1.6, mortar=(110, 100, 90), grid=(14, 14), jit=0.9, bevel=3.0), 'gravel')
+def gravel_rgb(seed=11):
+    """砂利：大小ばらばらの まるい小石が、すきまなくつまった地面。小石ごとに、色（灰・あたたかい茶・青みの灰）・形（少しつぶれた だ円）・かたむきがちがう。
+    高さは小石のてっぺんがもりあがり、まわりのすきまは暗い。上から光をあてる"""
+    r = np.random.RandomState(seed)
+    # 点を置く：大きい小石から、たがいにかさならない（くりかえしてつながる）ように
+    pts = []
+    for rad, cnt in ((11, 34), (8, 90), (6, 190), (4.4, 380), (3.2, 500)):
+        tries = 0; got = 0
+        while got < cnt and tries < cnt * 120:
+            tries += 1
+            x, y = r.rand() * N, r.rand() * N
+            ok = True
+            for (qx, qy, qr, *_) in pts:
+                dx = abs(x - qx); dx = min(dx, N - dx); dy = abs(y - qy); dy = min(dy, N - dy)
+                if np.hypot(dx, dy) < (rad + qr) * 0.74: ok = False; break
+            if ok: pts.append((x, y, rad * (0.85 + r.rand() * 0.35), r.rand() * np.pi, 0.7 + r.rand() * 0.25)); got += 1
+    PAL = [(120, 118, 114), (142, 138, 130), (164, 158, 146), (182, 174, 158), (150, 136, 116), (128, 118, 106), (134, 138, 142), (172, 166, 156), (104, 102, 100), (156, 148, 136)]
+    H = np.zeros((N, N), np.float32); col = np.zeros((N, N, 3), np.float32)
+    col[:] = (62, 58, 54)
+    for (x, y, rad, ang, flat) in pts:
+        c = np.array(PAL[r.randint(len(PAL))], np.float32) * (0.9 + r.rand() * 0.2)
+        ca, sa = np.cos(ang), np.sin(ang)
+        for oy in (-N, 0, N):
+            for ox in (-N, 0, N):
+                cx, cy = x + ox, y + oy
+                if cx < -rad * 2 or cx > N + rad * 2 or cy < -rad * 2 or cy > N + rad * 2: continue
+                x0, x1, y0, y1 = int(max(0, cx - rad * 1.6)), int(min(N, cx + rad * 1.6 + 1)), int(max(0, cy - rad * 1.6)), int(min(N, cy + rad * 1.6 + 1))
+                if x0 >= x1 or y0 >= y1: continue
+                gx, gy = xx[y0:y1, x0:x1] - cx, yy[y0:y1, x0:x1] - cy
+                u = (gx * ca + gy * sa) / rad; v = (-gx * sa + gy * ca) / (rad * flat)
+                q = 1 - (u * u + v * v)
+                m = q > 0
+                h = np.where(m, np.sqrt(np.clip(q, 0, 1)) * (0.55 + rad / 22), 0)
+                top = m & (h > H[y0:y1, x0:x1])
+                # 光：左上から。球の傾きから
+                nx = -u / np.maximum(np.sqrt(np.clip(q, 1e-3, 1)), 0.35); ny = -v / np.maximum(np.sqrt(np.clip(q, 1e-3, 1)), 0.35)
+                lam = np.clip(0.62 + 0.34 * (-(u * 0.55 + v * 0.45)) + 0.28 * np.sqrt(np.clip(q, 0, 1)), 0.35, 1.35)
+                spk = np.clip((np.sqrt(np.clip(q, 0, 1)) - 0.82) * 4, 0, 1) * 0.12   # てっぺんの、ほんの少しのつや
+                edge = np.clip(q * 5, 0, 1)   # ふちは暗く（小石どうしのすきま）
+                c3 = (c[None, None, :] * lam[..., None] * (0.55 + 0.45 * edge[..., None]) + spk[..., None] * 255)
+                reg = col[y0:y1, x0:x1]; reg[top] = c3[top]; H[y0:y1, x0:x1] = np.where(top, h, H[y0:y1, x0:x1])
+    # こまかい砂つぶ
+    g = r.rand(N, N).astype(np.float32); col *= (0.93 + 0.14 * g)[..., None] * 1.18   # 昼の光でも小石が見えるように、少し明るく
+    LASTH[0] = norm(H)
+    return col
+
+
+save(gravel_rgb(), 'gravel')
 save(dirt_rgb(6, ((176, 134, 94), (192, 150, 108), (206, 164, 120), (216, 176, 132))), 'path')
 # かわいた土：うすいひび
 dry = dirt_rgb(7, ((196, 158, 114), (210, 172, 128), (222, 186, 142), (232, 198, 156)))

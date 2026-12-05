@@ -33,7 +33,7 @@ const MIME={'.html':'text/html','.js':'text/javascript','.json':'application/jso
     put(fi,-3,3);const e2=N.add('basic',cx+0.5-3+1.2,gy,cz+0.5+3);const hp0=e2.hp;C.run(8);out.fight=[hp0,e2.hp<hp0||!N.enemies.includes(e2)];kill();
     // まもりの光：パワー1・つぎまで10秒・いりょく10＋止める
     C.pw.pt=5;const e3=N.add('basic',C.pl.x+3,gy,C.pl.z);C.setView(Math.atan2(-(e3.x-C.pl.x),-(e3.z-C.pl.z)),0);C.setLightCd(0);
-    C.castLight();out.light=[C.pw.pt,e3.hp,e3.stun>2,Math.round(C.lightCd)];
+    C.castLight();out.light=[C.pw.pt,e3.hp,e3.stun>2,Math.round(C.lightCd)];out.dmg=document.querySelectorAll('#floats .dmg').length;out.flash=e3.flash>0;
     C.castLight();out.cd=[C.pw.pt];kill();
     // とげの罠：上のコワイノに5
     F.add('spike',cx+2,gy,cz-2,0);const e4=N.add('basic',cx+2.5,gy,cz-1.5);e4.stun=99;C.run(0.2);out.trap=e4.hp;kill();
@@ -46,7 +46,7 @@ const MIME={'.html':'text/html','.js':'text/javascript','.json':'application/jso
     // おそわれる：おなかがへる・たおれる
     put(t,0,5);const h0=t.hun;t.hun=14;const e6=N.add('basic',t.x+0.5,gy,t.z);e6.tgt=t;e6.hitCd=0;C.run(0.3);out.hit=[h0>t.hun,t.hun<=10,t.cd.faint>0];kill();
     // 壁：かこまれたせいれいへ、壁をこわして来る（こわす数が、へる）
-    {const w=wi;for(const q of C.sps)if(q!==w)put(q,9,9);
+    {for(const o of [...F.list])if(['watch','spike'].includes(o.id))F.remove(o);const w=wi;for(const q of C.sps)if(q!==w){put(q,9,9);q.cd.faint=999}
      for(let X=cx-2;X<=cx+2;X++)for(let Z=cz-2;Z<=cz+2;Z++)if(Math.abs(X-cx)===2||Math.abs(Z-cz)===2)for(const Y of [gy,gy+1])C.setBlock(X,Y,Z,20);
      put(w,0,0);const ring=()=>{let n=0;for(let X=cx-2;X<=cx+2;X++)for(let Z=cz-2;Z<=cz+2;Z++)for(const Y of [gy,gy+1])if(C.get(X,Y,Z)===20)n++;return n};
      out.ring0=ring();const ew=N.add('basic',cx+0.5-6,gy,cz+0.5);ew.tgt=w;C.run(80);out.ring1=ring();out.nearW=Math.hypot(ew.x-w.x,ew.z-w.z)<2.2;kill();}
@@ -54,6 +54,16 @@ const MIME={'.html':'text/html','.js':'text/javascript','.json':'application/jso
     {const st=C.story.st;st.bossWarn=C.hourAt?0:0;const d=Math.floor(C.daySec/1200);st.bossWarn=d-3;N.makePlan(d);out.boss=[N.plan.list.some(q=>q.type==='boss'),N.plan.list.find(q=>q.type==='boss').at];
      const bo=N.add('boss',C.pl.x+6,gy,C.pl.z);bo.stun=99;const n0=N.enemies.length;N.hit(bo,300,0);out.rage=[bo.raged,N.enemies.length-n0,bo.T.hp];
      kill();out.bk=[st.bossKills,st.ookDay!=null];}
+    // 最後の夜：2日前・1日前に強い影の群れ・その日にヨルノオオカゲ。御神木にとどくと負け（3日あと）・たおすとかけら
+    {const st=C.story.st;const d=Math.floor(C.daySec/1200);st.finalDay=d+2;N.makePlan(d);const r1=N.plan.list.map(q=>q.type).join();
+     st.finalDay=d+1;N.makePlan(d);const r2=N.plan.list.length;st.finalDay=d;N.makePlan(d);const r3=N.plan.list.map(q=>q.type);
+     out.final=[r1.split(',').sort().join(),r2,r3.includes('boss2'),r3.includes('boss'),r3.includes('breaker')];
+     const b2=N.add('boss2',C.story.stump.x+2.5,gy,C.story.stump.z);b2.hitCd=0;b2.stun=0;
+     // 木をねらう：ちかづくと、負け
+     const tx=C.story.stump;N.enemies.forEach(q=>{if(q!==b2)N.hit(q,9999,0)});b2.x=tx.x+1.5;b2.z=tx.z;b2.y=tx.y;C.run(1);
+     out.lose=[N.enemies.length,st.finalDay-d,st.finalLose];
+     st.finalDay=d;const b3=N.add('boss2',cx+0.5,gy,cz-5);b3.stun=99;N.hit(b3,600,0);out.b2rage=[b3.raged,N.enemies.length];kill();
+     const b4=N.add('boss2',cx+0.5,gy,cz-5);b4.stun=99;N.hit(b4,99999,0);out.win=[st.finalWon,!!st.shardAt,st.shardTaken];st.finalWon=false;st.finalDay=null;st.shardAt=null;}
     // こもれびのまもり：フタバが、ねらわれている火のせいれいを守る（おなかのへり 0.5倍）
     {const st=C.story.st;st.guard=true;put(fi,-3,3);put(wo,-4,3);const eg=N.add('basic',fi.x+0.5+1,gy,fi.z);eg.stun=99;C.run(1.2);out.guard2=[fi.guardT>0,st.guardUsed];
      fi.hun=80;eg.stun=0;eg.hitCd=0;eg.tgt=fi;C.run(0.2);out.gd=[80-fi.hun<=4.2];kill();}
@@ -64,7 +74,7 @@ const MIME={'.html':'text/html','.js':'text/javascript','.json':'application/jso
   console.log(JSON.stringify(r));
   assert.equal(r.btn,'block');assert.deepEqual(r.plan,[1,'basic',1]);assert.equal(r.came,1);assert.equal(r.type,'basic');assert.deepEqual(r.walk,[r.walk[0],true]);
   assert.equal(r.act[0],'flee');assert.equal(r.act[1],'fight');assert.equal(r.fight[1],true);
-  assert.deepEqual(r.light.slice(0,1),[4]);assert.ok(r.light[1]<=90);assert.equal(r.light[2],true);assert.equal(r.light[3],10);assert.deepEqual(r.cd,[4]);
-  assert.equal(r.trap,95);assert.equal(r.guard[0],1);assert.equal(r.guard[1],true);assert.deepEqual(r.hit,[true,true,true]);assert.deepEqual(r.boss,[true,5]);assert.deepEqual(r.rage,[true,2,600]);assert.deepEqual(r.bk,[1,true]);assert.deepEqual(r.guard2,[true,true]);assert.deepEqual(r.gd,[true]);assert.ok(r.ring1<r.ring0);assert.equal(r.nearW,true);assert.deepEqual(r.morning,[0,true]);assert.equal(r.saved,2);
+  assert.deepEqual(r.light.slice(0,1),[4]);assert.ok(r.light[1]<=90);assert.equal(r.light[2],true);assert.equal(r.light[3],10);assert.deepEqual(r.cd,[4]);assert.ok(r.dmg>=1);assert.equal(r.flash,true);
+  assert.equal(r.trap,95);assert.equal(r.guard[0],1);assert.equal(r.guard[1],true);assert.deepEqual(r.hit,[true,true,true]);assert.equal(r.final[0],'boss,breaker,brute,brute,fast,fast');assert.equal(r.final[1],9);assert.deepEqual(r.final.slice(2),[true,true,true]);assert.deepEqual(r.lose,[0,3,1]);assert.deepEqual(r.b2rage,[true,4]);assert.deepEqual(r.win,[true,true,false]);assert.deepEqual(r.boss,[true,5]);assert.deepEqual(r.rage,[true,2,600]);assert.deepEqual(r.bk,[1,true]);assert.deepEqual(r.guard2,[true,true]);assert.deepEqual(r.gd,[true]);assert.ok(r.ring1<r.ring0);assert.equal(r.nearW,true);assert.deepEqual(r.morning,[0,true]);assert.equal(r.saved,5);
   assert.deepEqual(errs,[]);await b.close();console.log('hkcraft night: waves, walking, fleeing, fighting, light, trap, watch, morning');
 })().catch(e=>{console.error(e);process.exit(1)});

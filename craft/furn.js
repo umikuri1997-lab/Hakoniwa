@@ -281,6 +281,12 @@ export function makeFurn(c) {
     } else if (it === 'nuno') {
       const M = new THREE.MeshLambertMaterial({color: NUNO});
       for (let i = 0; i < 3; i++) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.62 - i * 0.03, 0.07, 0.42), M); m.position.y = 0.035 + i * 0.075; m.rotation.y = i * 0.05; g.add(m); }
+    } else if (it === 'fukuro') {   // ふしぎなふくろ：ふくらんだ布のふくろ・口をひもでしばる
+      const M = new THREE.MeshLambertMaterial({color: 0xd9b27a}), R = new THREE.MeshLambertMaterial({color: 0xc23a3a});
+      const b = new THREE.Mesh(new THREE.SphereGeometry(0.3, 14, 10), M); b.scale.set(1, 0.95, 0.9); b.position.y = 0.28; g.add(b);
+      const t = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.12, 0.2, 10), M); t.position.y = 0.58; g.add(t);
+      const r = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.03, 6, 12), R); r.rotation.x = Math.PI / 2; r.position.y = 0.52; g.add(r);
+      for (const sx of [-1, 1]) { const f = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.2, 6), M); f.position.set(0.1 * sx, 0.72, 0); f.rotation.z = -0.5 * sx; g.add(f); }
     } else if (it.startsWith('seed_')) {
       const M = new THREE.MeshLambertMaterial({color: SEEDC[it.slice(5)]});
       for (let i = 0; i < 5; i++) { const m = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), M); m.scale.set(1, 0.7, 1.6); m.position.set(Math.cos(i * 1.26) * 0.14, 0.05, Math.sin(i * 1.26) * 0.14); m.rotation.y = i; g.add(m); }

@@ -330,7 +330,7 @@ ACT.fight = {
     a.tgt = d > 0.9 ? {x: e.x, z: e.z} : {x: s.x, z: s.z};
     if (d <= 1.1 && Math.abs(e.y - s.y) < 1.6) {
       faceTo(s, e.x, e.z);
-      if (a.cool <= 0) { a.cool = FIGHT.cool; a.hitT = 0.5; c.night.hit(e, FIGHT.dmg, 0.4, s); say(s, SAY.fight); }
+      if (a.cool <= 0) { a.cool = FIGHT.cool; a.hitT = 0.5; c.night.hit(e, FIGHT.dmg, 0.4, s); sfx(s, 'fireatk', 0.6, 1); say(s, SAY.fight); }
     }
     return a.t > 30;
   },
@@ -351,7 +351,12 @@ ACT.guard = {
   },
   mo: (s, a) => (a.shot || 0) > 0 ? 'draw' : 'stand', end(s, a) { unperch(s, a.seat); },
 };
-// 夕焼け：西を向いて、地面にすわる// 夕焼け：西を向いて、地面にすわる
+// 夕焼け：西を向いて、地面にすわる
+  // 呼ばれる：お話のために、守り神のそばへ（すこし はやあし）
+  ACT.come = {
+    spd: 2.4, go: (s, a) => pathTo(s, Math.floor(c.pl.x), Math.floor(c.pl.z), true),
+    do: (s, a) => Math.hypot(s.x - c.pl.x, s.z - c.pl.z) < 3.7 || a.t > 14, mo: () => 'stand',
+  };
   ACT.sunset = {
     do(s, a) { s.yaw = -Math.PI / 2; if (a.t > 4 && !a.said && Math.random() < 0.01) { a.said = 1; say(s, SAY.sunset); } return c.hour() >= T.sunsetEnd || c.hour() < T.sunset; },
     mo: () => 'sunset', end: (s) => { s.fun = Math.min(100, s.fun + GAIN.sunset); },
@@ -508,11 +513,11 @@ ACT.guard = {
       if (o.act.stage !== 'do') { a.t = 0; return false; }   // あいてが来るまで、まつ
       faceTo(s, o.x, o.z);
       const turn = Math.floor(a.t / TALKTURN), mine = (turn % 2 === 0) === !!a.lead;
-      if (mine && a.turn !== turn) { a.turn = turn; a.mo = pick(['talk', 'talkjoy', 'talkthink', 'talktilt', 'talkproud']); if (Math.random() < 0.55) say(s, SAY.talk); }
+      if (mine && a.turn !== turn) { a.turn = turn; if (c.murmur) c.murmur(s); a.mo = pick(['talk', 'talkjoy', 'talkthink', 'talktilt', 'talkproud']); if (Math.random() < 0.55) say(s, SAY.talk); }
       if (!mine) a.mo = turn % 3 === 1 ? 'lnod' : 'chatwait';
       return a.t >= TALKSEC;
     },
-    mo: (s, a) => a.mo || 'chatwait', fm: (s, a) => a.mo === 'talkjoy' ? 'hap' : null, end(s, a) { if (a.t >= TALKSEC) s.fun = Math.min(100, s.fun + GAIN.talk); },
+    mo: (s, a) => a.mo || 'chatwait', fm: (s, a) => a.mo === 'talkjoy' ? 'hap' : null, end(s, a) { if (a.t >= TALKSEC) { s.fun = Math.min(100, s.fun + GAIN.talk); if (a.lead && c.onTalk) c.onTalk(); } },
   };
   // 雨：水のせいれいは、ばんざいしてよろこぶ。木と風のせいれいは、頭に葉っぱ
   ACT.rainjoy = {do: (s, a) => a.t >= RAINJOYSEC || c.rainK() < 0.5, mo: () => 'banzai', fm: () => 'hap', end(s, a) { s.fun = Math.min(100, s.fun + GAIN.rainjoy); }};
@@ -635,7 +640,9 @@ ACT.guard = {
   // ---- 1コマ ----
   function step(dt) {
     const dh = c.dh(), night = isNight();
+    const frozen = c.frozen && c.frozen();   // お話のあいだ：話すせいれいだけ うごく
     for (const s of sps) {
+      if (frozen && !s.hold) continue;
       // 気持ちの数
       const sl = s.act && ACT[s.act.k].sleep && s.act.stage === 'do';
       s.hun = Math.max(0, s.hun - (sl ? NEED.hunDownSleep : NEED.hunDown) * dh);
@@ -647,6 +654,8 @@ ACT.guard = {
       if (s.react) { s.react.t += dt; if (s.react.t >= s.react.dur) s.react = null; }
       let vx = 0, vz = 0;
       const a = s.act;
+      // お話のとき：自分（守り神）のほうを向いて、話す動き・聞く動きをする
+      if (s.hold) { s.yaw = Math.atan2(c.pl.x - s.x, c.pl.z - s.z); if (!s.react || s.react.hold) s.react = {mo: s.hold.mo, t: 0, dur: 999, fm: s.hold.fm, ph: s.react ? s.react.ph : 0, hold: 1}; }
       if (!s.react) {
         if (!a) { if (s.cd.think <= 0) { s.cd.think = 0.3 + Math.random() * 0.6; think(s); } }
         else if (a.stage === 'go') {
@@ -657,7 +666,7 @@ ACT.guard = {
           else {
             const p = s.path[0], tx = p.x + 0.5, tz = p.z + 0.5, d = Math.hypot(tx - s.x, tz - s.z);
             if (d < 0.3) s.path.shift();
-            else { vx = (tx - s.x) / d * SP_WALK; vz = (tz - s.z) / d * SP_WALK; s.yaw = Math.atan2(vx, vz); }
+            else { const k = SP_WALK * (A.spd || 1); vx = (tx - s.x) / d * k; vz = (tz - s.z) / d * k; s.yaw = Math.atan2(vx, vz); }
           }
           if ((s.stuck += dt) > 12) { stop(s); s.cd.think = 1; }   // 道がふさがった
         }
@@ -774,5 +783,12 @@ ACT.guard = {
   }
   const V = new c.camera.position.constructor();
 
-  return {sps, init, summon, step, draw, tap, cnt, ACT, start, stop, think, findPath, standAt, SP_R, carry, react, say, isNight, SAY, faceTo};
+  // お話の係：hold（話す・聞く動き）をつける・はずす。come：呼ぶ
+  function hold(s, mo, fm) { s.hold = {mo, fm}; if (s.act) stop(s); }
+  function release(s) { s.hold = null; if (s.react && s.react.hold) s.react = null; s.cd.think = 0.3; }
+  function come(s) {
+    if (s.hold || (s.cd.faint || 0) > 0 || Math.hypot(s.x - c.pl.x, s.z - c.pl.z) < 3.7) return true;
+    return start(s, 'come');
+  }
+  return {hold, release, come, sps, init, summon, step, draw, tap, cnt, ACT, start, stop, think, findPath, standAt, SP_R, carry, react, say, isNight, SAY, faceTo};
 }
