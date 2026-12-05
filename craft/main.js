@@ -2,6 +2,8 @@
 // ふつうのボクセルの作り：区画（16×16）ごとに、見える面だけをメッシュにする・角の暗さ（AO）・DDA でねらうブロック・体の箱で当たり。
 import * as THREE from 'three';
 import {LOOK, blockMaterial, makeWater, makeSky, makePost} from './gfx.js';
+import {makeTrees, TREEKIND} from './trees.js';
+import {makeFx} from './fx.js';
 import {Spirits} from '../js/3d/spirits.js';
 import {U} from '../js/3d/mats.js';
 import {ELS} from '../js/3d/look.js';
@@ -33,8 +35,9 @@ const BL = [
   {n: 'ヘリンボーンの床', all: 'herrfloor', t: 0.8},
   {n: 'じゅうたん', all: 'carpet', t: 0.3},
   {n: '水', all: 'water', water: true, t: 0},
+  {n: '木', tree: true, t: 2.4},   // 木・しげみの幹（見えないブロック。形は trees.js のオブジェクト）
 ];
-const GRASS = 1, DIRT = 2, STONE = 3, GRAVEL = 5, PATH = 6, DRY = 7, LOG = 9, LEAF = 10, WATER = 15;
+const GRASS = 1, DIRT = 2, STONE = 3, GRAVEL = 5, PATH = 6, DRY = 7, LOG = 9, LEAF = 10, WATER = 15, TRUNK = 16;
 const STACK = 64;                        // ひとまとめの数
 const SLOTS = 36;                        // もちもののマス（はじめの9つが下のバー）
 // レシピ：in＝いる物と数、out＝できる物と数
@@ -46,7 +49,7 @@ const RECIPES = [
   {in: [[DRY, 4]], out: [11, 2]},
   {in: [[LEAF, 4]], out: [14, 1]},
 ];
-const opaque = id => id > 0 && !BL[id].cut && !BL[id].water;
+const opaque = id => id > 0 && !BL[id].cut && !BL[id].water && !BL[id].tree;
 const solid = id => id > 0 && !BL[id].water;
 
 const $ = id => document.getElementById(id);
@@ -91,21 +94,28 @@ function generate(seed) {
     }
     for (let y = h + 1; y <= SEA; y++) world[idx(x, y, z)] = WATER;
   }
-  // 木
-  for (let z = 3; z < W - 3; z++) for (let x = 3; x < W - 3; x++) {
-    const h = hm[z * W + x];
-    if (get(x, h, z) !== GRASS || hash(x, z, seed + 77) > 0.012) continue;
-    const th = 4 + Math.floor(hash(x, z, seed + 78) * 2);
-    for (let y = h + 1; y <= h + th; y++) world[idx(x, y, z)] = LOG;
-    for (let dy = -2; dy <= 1; dy++) {
-      const r = dy >= 0 ? 1 : 2;
-      for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
-        if (r === 2 && Math.abs(dx) === 2 && Math.abs(dz) === 2 && hash(x + dx, z + dz, seed + dy) < 0.6) continue;
-        const X = x + dx, Y = h + th + dy, Z = z + dz;
-        if (inW(X, Y, Z) && world[idx(X, Y, Z)] === 0) world[idx(X, Y, Z)] = LEAF;
-      }
-    }
-    if (inW(x, h + th + 2, z)) world[idx(x, h + th + 2, z)] = LEAF;
+  // 木・しげみ（オブジェクト）：5ブロックのますに1本まで。草にはオーク・実のなる木・ベリーのしげみ、かわいた土には枯れ木
+  treeList.length = 0; treeAt.clear();
+  for (let gz = 0; gz < W / TREECELL; gz++) for (let gx = 0; gx < W / TREECELL; gx++) {
+    const x = Math.floor(gx * TREECELL + 1 + hash(gx, gz, seed + 70) * (TREECELL - 2)), z = Math.floor(gz * TREECELL + 1 + hash(gx, gz, seed + 71) * (TREECELL - 2));
+    if (x < 3 || z < 3 || x >= W - 3 || z >= W - 3) continue;
+    const h = hm[z * W + x], top = world[idx(x, h, z)], r = hash(gx, gz, seed + 77), r2 = hash(gx, gz, seed + 78);
+    let kind = null;
+    if (top === GRASS) kind = r < TREEP.oak ? 'oak' : r < TREEP.oak + TREEP.fruit ? 'fruit' : r < TREEP.oak + TREEP.fruit + TREEP.berry ? 'berry' : null;
+    else if (top === DRY && r < TREEP.dead) kind = 'dead';
+    if (!kind || h + 5 >= H) continue;
+    const t = {id: treeList.length, x, y: h + 1, z, kind, rot: r2 * 6.283, sc: 0.85 + hash(gx, gz, seed + 79) * 0.35};
+    treeList.push(t);
+  }
+}
+// 木のますの大きさ・しゅるいごとの生える割合
+const TREECELL = 5, TREEP = {oak: 0.16, fruit: 0.04, berry: 0.07, dead: 0.14};
+const treeList = [], treeAt = new Map();   // 木のならび・幹のブロックの場所 → 木
+let cutTrees = new Set();                  // たおした木の番号（セーブする）
+function plantTrunks() {
+  for (const t of treeList) {
+    if (cutTrees.has(t.id)) continue;
+    for (let k = 0; k < TREEKIND[t.kind].cells; k++) { const i = idx(t.x, t.y + k, t.z); if (world[i] === 0) { world[i] = TRUNK; treeAt.set(i, t); } }
   }
 }
 
@@ -114,14 +124,14 @@ let seed = 1, edits = {}, saveT = 0;
 function load() {
   try {
     const d = JSON.parse(localStorage.getItem(SAVEKEY) || 'null');
-    if (d && d.seed) { seed = d.seed; edits = d.edits || {}; return d; }
+    if (d && d.seed) { seed = d.seed; edits = d.edits || {}; cutTrees = new Set(d.cut || []); return d; }
   } catch (e) { /* こわれたセーブは使わない */ }
   seed = 1 + Math.floor(Math.random() * 1e6); edits = {};
   return null;
 }
 function save() {
   saveT = 0;
-  try { localStorage.setItem(SAVEKEY, JSON.stringify({seed, edits, p: [pl.x, pl.y, pl.z, yaw, pitch], inv, daySec})); } catch (e) { /* いっぱいのときは、のこせない */ }
+  try { localStorage.setItem(SAVEKEY, JSON.stringify({seed, edits, cut: [...cutTrees], p: [pl.x, pl.y, pl.z, yaw, pitch], inv, daySec})); } catch (e) { /* いっぱいのときは、のこせない */ }
 }
 
 
@@ -140,6 +150,7 @@ const SAMPLES = {
   fstone: ['6fa35d1b01', 'ba4664f469', 'a0f2c1c2e6', '7667426112', 'fcfd0d7ef9', 'fca4b889f9', '435c9a588f'],
   fcloth: ['61589ac538', 'd6fd055650', '9b55ed379f'],
   twater: ['1856221d15', '15b3735de2', '7689d8c500', '8cb0dba7a9'],
+  chop: ['1d86cabda1', '676cf2fa6d', 'a8dd704564'], treefall: ['9d8376a84b'], splash: ['05adadaa1c'], joyc: ['658e945ea5'],
 };
 // ブロックの材質（ほる・置く音）と、上を歩く足音
 const BMAT = {1: 'tsoil', 2: 'tsoil', 3: 'tstone', 4: 'tstone', 5: 'tsoil', 6: 'tsoil', 7: 'tsoil', 8: 'twood', 9: 'twood', 10: 'tgrass', 11: 'tstone', 12: 'tstone', 13: 'twood', 14: 'tcloth'};
@@ -281,9 +292,9 @@ function applyDay(under, now) {
   return h;
 }
 
-const texNames = [...new Set(BL.slice(1).flatMap(b => b.all ? [b.all] : [b.top, b.side, b.bot]))];
+const texNames = [...new Set(BL.slice(1).filter(b => !b.tree).flatMap(b => b.all ? [b.all] : [b.top, b.side, b.bot]))];
 const tex = {}, mats = {};
-let water = null;
+let water = null, trees = null, fx = null;
 function loadTex() {
   const ld = new THREE.TextureLoader();
   return Promise.all(texNames.map(n => new Promise((ok, ng) => ld.load('tex/' + n + '.png', t => {
@@ -314,6 +325,7 @@ const AOC = [0.45, 0.62, 0.8, 1];        // 角の暗さ（まわりのふさが
 const faceTex = (b, k) => b.all || b[k];
 
 function showFace(id, nb) {
+  if (nb === TRUNK) return !BL[id].water;
   if (nb === id && (BL[id].cut || BL[id].water)) return false;
   if (BL[id].water) return nb === 0 || BL[nb].cut;
   return !opaque(nb);
@@ -328,7 +340,7 @@ function buildChunk(cx, cz) {
   const x0 = cx * CH, z0 = cz * CH;
   for (let y = 0; y < H; y++) for (let z = z0; z < z0 + CH; z++) for (let x = x0; x < x0 + CH; x++) {
     const id = world[idx(x, y, z)];
-    if (!id) continue;
+    if (!id || id === TRUNK) continue;
     const b = BL[id];
     const lowTop = b.water && get(x, y + 1, z) !== WATER;
     for (const f of FACES) {
@@ -391,6 +403,7 @@ function buildChunk(cx, cz) {
   }
   chunks[key] = g;
   scene.add(g);
+  if (trees) trees.buildDecor(cx, cz, seed, qual === 'lo');
 }
 function setBlock(x, y, z, id) {
   world[idx(x, y, z)] = id;
@@ -405,12 +418,10 @@ function setBlock(x, y, z, id) {
   for (const k of todo) { const [a, b] = k.split(',').map(Number); buildChunk(a, b); }
   renderer.shadowMap.needsUpdate = true;
   saveT = saveT || 1;
+  // 木の根もとの地面がなくなったら、木はたおれる
+  const up = treeAt.get(idx(x, Math.min(H - 1, y + 1), z));
+  if (up && up.y === y + 1 && !solid(id)) fellTree(up, Math.random() * 6.283);
 }
-
-// ねらっているブロックのわく
-const hl = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.004, 1.004, 1.004)), new THREE.LineBasicMaterial({color: 0x2a2020}));
-hl.visible = false;
-scene.add(hl);
 
 // ---- 自分 ----
 const pl = {x: W / 2, y: 30, z: W / 2, vx: 0, vy: 0, vz: 0, ground: false};
@@ -439,18 +450,19 @@ function hitsAt(x, y, z, r = PW, h = PH) {
 const inWater = () => get(Math.floor(pl.x), Math.floor(pl.y + 0.4), Math.floor(pl.z)) === WATER;
 
 const keys = {};
-let stepD = 0;
+let stepD = 0, wasWet = false, landDip = 0, bobAmt = 0;   // 足音までの道のり・水の中だったか・着地のしずみ・歩きのゆれの大きさ
+const BOB = 0.04;                        // 歩くときの目のゆれ（ブロック）
 const mv = {x: 0, z: 0};               // スティック（-1〜1）
 let jumpHeld = false;
 function step(dt) {
   const wet = inWater();
-  let fx = mv.x, fz = mv.z;
-  if (keys.KeyW) fz += 1; if (keys.KeyS) fz -= 1; if (keys.KeyA) fx -= 1; if (keys.KeyD) fx += 1;
-  const len = Math.hypot(fx, fz); if (len > 1) { fx /= len; fz /= len; }
+  let mvx = mv.x, fz = mv.z;
+  if (keys.KeyW) fz += 1; if (keys.KeyS) fz -= 1; if (keys.KeyA) mvx -= 1; if (keys.KeyD) mvx += 1;
+  const len = Math.hypot(mvx, fz); if (len > 1) { mvx /= len; fz /= len; }
   const sp = wet ? SWIM : WALK;
   const sn = Math.sin(yaw), cs = Math.cos(yaw);
   // 前は -z（カメラの向き）
-  const tx = (fx * cs - fz * sn) * sp, tz = (-fx * sn - fz * cs) * sp;
+  const tx = (mvx * cs - fz * sn) * sp, tz = (-mvx * sn - fz * cs) * sp;
   const k = pl.ground || wet ? 1 : 0.35;   // 空中は少しだけ向きをかえられる
   pl.vx += (tx - pl.vx) * Math.min(1, 12 * k * dt);
   pl.vz += (tz - pl.vz) * Math.min(1, 12 * k * dt);
@@ -481,7 +493,8 @@ function step(dt) {
   if (pl.y < -10) spawn();
   // 足音：地面を FOOTSTEP ブロック歩くごと・着地したとき
   const fm = () => wet ? 'twater' : BFOOT[get(Math.floor(pl.x), Math.floor(pl.y - 0.1), Math.floor(pl.z))];
-  if (pl.ground && !wasGround && fallV < -4) { const k = fm(); if (k) playU(k, FOOTVOL * 1.6, 0.95); stepD = 0; }
+  if (wet !== wasWet) { wasWet = wet; if (Math.abs(fallV) > 2 || wet) { playU('splash', 0.3); fx.splash(pl.x, SEA + 0.9, pl.z, wet ? 1 : 0.6); } }
+  if (pl.ground && !wasGround && fallV < -4) { const k = fm(); if (k) playU(k, FOOTVOL * 1.6, 0.95); stepD = 0; landDip = Math.min(0.16, -fallV * 0.012); if (fallV < -7 && !wet) fx.dust(pl.x, pl.y, pl.z, 8, 1.2); }
   else if (pl.ground || wet) {
     stepD += Math.hypot(pl.x - x0, pl.z - z0);
     if (stepD >= FOOTSTEP) { stepD = 0; const k = fm(); if (k) playU(k, FOOTVOL * (k === 'twater' ? 0.6 : 1), k === 'twater' ? 1.3 : 1); }
@@ -557,16 +570,16 @@ function spStep(s, dt) {
   }
   if ((vx || vz) && s.ground) {
     // 前のマス：1ブロックの段はとんでのぼる。高いかべ・水・深い所は、やめて、べつの所へ
-    const fx = Math.floor(s.x + vx / SP_WALK * (SP_R + 0.2)), fz = Math.floor(s.z + vz / SP_WALK * (SP_R + 0.2)), fy = Math.floor(s.y + 0.01);
+    const ax = Math.floor(s.x + vx / SP_WALK * (SP_R + 0.2)), fz = Math.floor(s.z + vz / SP_WALK * (SP_R + 0.2)), fy = Math.floor(s.y + 0.01);
     let stop = false;
-    if (fx !== Math.floor(s.x) || fz !== Math.floor(s.z)) {
-      if (solid(get(fx, fy, fz))) {
-        if (!hitsAt(fx + 0.5, fy + 1, fz + 0.5, SP_R, spH) && !hitsAt(s.x, fy + 1, s.z, SP_R, spH)) s.vy = SP_STEPV;
+    if (ax !== Math.floor(s.x) || fz !== Math.floor(s.z)) {
+      if (solid(get(ax, fy, fz))) {
+        if (!hitsAt(ax + 0.5, fy + 1, fz + 0.5, SP_R, spH) && !hitsAt(s.x, fy + 1, s.z, SP_R, spH)) s.vy = SP_STEPV;
         else stop = true;
       } else {
         let d = 0;
-        while (d <= SP_FALL && !solid(get(fx, fy - 1 - d, fz)) && get(fx, fy - d, fz) !== WATER) d++;
-        if (d > SP_FALL || get(fx, fy - d, fz) === WATER) stop = true;
+        while (d <= SP_FALL && !solid(get(ax, fy - 1 - d, fz)) && get(ax, fy - d, fz) !== WATER) d++;
+        if (d > SP_FALL || get(ax, fy - d, fz) === WATER) stop = true;
       }
     }
     if (stop) { vx = vz = 0; s.tgt = null; s.wait = 0.5 + Math.random(); }
@@ -600,7 +613,7 @@ function spStep(s, dt) {
 function spHop(s) {
   s.yaw = Math.atan2(pl.x - s.x, pl.z - s.z);
   s.tgt = null; s.wait = 1.5;
-  if (s.ground) s.vy = SP_HOPV;
+  if (s.ground) { s.vy = SP_HOPV; playU('joyc', 0.35); fx.sparkle(s.x, s.y + spH, s.z, 8); }
 }
 // ねらいの先のせいれい（ブロックより手前のときだけ）
 function rayBox(o, d, x0, y0, z0, x1, y1, z1) {
@@ -651,27 +664,71 @@ function place() {
   }
   setBlock(x, y, z, id);
   sndPut(BMAT[id]);
+  fx.placeBlock(id, x, y, z); fx.hand.place();
   if (--it.n <= 0) inv[sel] = null;
   drawBar();
 }
+// 木をたおす：dir の向きへたおれて、たおれた所に丸太などが落ちる
+function fellTree(t, dir) {
+  if (cutTrees.has(t.id)) return;
+  cutTrees.add(t.id);
+  for (let k = 0; k < TREEKIND[t.kind].cells; k++) { const i = idx(t.x, t.y + k, t.z); if (world[i] === TRUNK) world[i] = 0; treeAt.delete(i); }
+  const K = TREEKIND[t.kind], big = K.cells > 1, c = trees.crown(t);
+  if (big) playU('treefall', 0.8);
+  fx.leaves(c.x ?? t.x + 0.5, c.y, t.z + 0.5, c.r, big ? 26 : 12, true);
+  trees.fell(t.id, dir, () => {
+    // たおれた先：葉と土けむり、落ちる物
+    const len = big ? 3.2 * t.sc : 0.4, ex = t.x + 0.5 + Math.sin(dir) * len, ez = t.z + 0.5 + Math.cos(dir) * len;
+    if (big) { fx.leaves(ex, t.y + 0.8, ez, 1.6, 30, true); fx.dust(ex, t.y, ez, 12, 1.6); fx.dust(t.x + 0.5 + Math.sin(dir) * len * 0.5, t.y, t.z + 0.5 + Math.cos(dir) * len * 0.5, 8, 1.3); shake = 0.25; }
+    else fx.leaves(t.x + 0.5, t.y + 0.5, t.z + 0.5, 0.7, 14, true);
+    for (const [id, n] of K.drops) for (let i = 0; i < n; i++) { const k = big ? (i + 0.5) / n : 0.5; fx.dropItem(id, 1, t.x + 0.5 + Math.sin(dir) * len * k * (id === LEAF ? 1 : 0.7), t.y + 0.6, t.z + 0.5 + Math.cos(dir) * len * k * (id === LEAF ? 1 : 0.7)); }
+  });
+  renderer.shadowMap.needsUpdate = true;
+  saveT = saveT || 1;
+}
+// 落ちたアイテムをひろう：入りきらなかった数をかえす。quiet＝音とバーの動きなし
+function pickup(id, n, quiet) {
+  const left = addItem(id, n);
+  if (left < n) {
+    saveT = saveT || 1;
+    if (!quiet) { playU('click', 0.35, 1.7); drawBar(); const i = inv.findIndex((it, k) => k < 9 && it && it.id === id); if (i >= 0 && bar.children[i]) { bar.children[i].classList.remove('pop'); void bar.children[i].offsetWidth; bar.children[i].classList.add('pop'); } }
+  }
+  return left;
+}
+let shake = 0;                            // 画面のゆれ（秒）
 function digStep(dt) {
-  if (!digging || !aim || aim.y === 0) { digT = 0; prog.style.display = 'none'; return; }
+  if (!digging || !aim || aim.y === 0) { digT = 0; prog.style.display = 'none'; fx.crack(0, 0, 0, -1); return; }
   const key = aim.x + ',' + aim.y + ',' + aim.z;
   if (key !== digKey) { digKey = key; digT = 0; digHit = -1; }
-  const need = BL[get(aim.x, aim.y, aim.z)].t;
+  const cur = get(aim.x, aim.y, aim.z), tree = cur === TRUNK ? treeAt.get(idx(aim.x, aim.y, aim.z)) : null;
+  const need = tree ? TREEKIND[tree.kind].t : BL[cur].t;
   digT += dt;
   const hit = Math.floor(digT * 1000 / HITMS);
-  if (hit > digHit) { digHit = hit; sndHit(BMAT[get(aim.x, aim.y, aim.z)]); }
+  if (hit > digHit) {
+    digHit = hit; fx.hand.swing();
+    if (tree) {
+      // 木：たたくたびに、ゆれて、木くずと葉がちる
+      const big = TREEKIND[tree.kind].cells > 1, c = trees.crown(tree);
+      playU(big ? 'chop' : 'tgrass', big ? 0.5 : 0.6); trees.hit(tree.id);
+      if (big) fx.woodChips(aim.x + 0.5 + aim.n[0] * 0.3, aim.y + 0.5, aim.z + 0.5 + aim.n[2] * 0.3, 5);
+      fx.leaves(tree.x + 0.5, c.y, tree.z + 0.5, c.r, big ? 5 : 4, false);
+    } else { sndHit(BMAT[cur]); fx.hitBlock(cur, aim.x, aim.y, aim.z, aim.n); }
+  }
   prog.style.display = 'block';
   progBar.style.width = Math.min(100, digT / need * 100) + '%';
+  if (tree) fx.crack(0, 0, 0, -1); else fx.crack(aim.x, aim.y, aim.z, digT / need);
   if (digT >= need) {
-    // まわりに水があれば、ほった所に水が入る
-    const wet = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, -1]].some(d => get(aim.x + d[0], aim.y + d[1], aim.z + d[2]) === WATER);
-    const got = get(aim.x, aim.y, aim.z);
-    setBlock(aim.x, aim.y, aim.z, wet ? WATER : 0);
-    sndBreak(BMAT[got]);
-    addItem(BL[got].drop || got, 1);
-    drawBar();
+    if (tree) fellTree(tree, Math.atan2(tree.x + 0.5 - pl.x, tree.z + 0.5 - pl.z));
+    else {
+      // まわりに水があれば、ほった所に水が入る
+      const wet = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, -1]].some(d => get(aim.x + d[0], aim.y + d[1], aim.z + d[2]) === WATER);
+      setBlock(aim.x, aim.y, aim.z, wet ? WATER : 0);
+      sndBreak(BMAT[cur]);
+      fx.breakBlock(cur, aim.x, aim.y, aim.z);
+      fx.dropItem(BL[cur].drop || cur, 1, aim.x + 0.5, aim.y + 0.5, aim.z + 0.5);
+      shake = 0.1;
+    }
+    fx.crack(0, 0, 0, -1);
     digT = 0; digKey = '';
     aim = ray();
   }
@@ -925,10 +982,10 @@ function resize() {
   camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize);
-addEventListener('pagehide', save);
-document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+addEventListener('pagehide', () => { if (fx) fx.collectAll(); save(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (fx) fx.collectAll(); save(); } });
 
-let last = performance.now(), acc = 0;
+let last = performance.now(), acc = 0, nearT = 0, nearTrees = [];
 const DT = 1 / 60;
 function frame(now) {
   requestAnimationFrame(frame);
@@ -937,13 +994,17 @@ function frame(now) {
     acc += el;
     while (acc >= DT) { step(DT); for (const s of sps) spStep(s, DT); acc -= DT; }
   }
-  camera.position.set(pl.x, pl.y + EYE, pl.z);
+  // 目：歩くとゆれる・着地でしずむ・こわしたときにゆれる
+  const moving = Math.min(1, Math.hypot(pl.vx, pl.vz) / WALK) * (pl.ground ? 1 : 0);
+  bobAmt += (moving - bobAmt) * Math.min(1, el * 8); landDip *= Math.exp(-el * 9); shake = Math.max(0, shake - el);
+  const bob = Math.abs(Math.sin(stepD / FOOTSTEP * Math.PI)) * BOB * bobAmt, sk = shake > 0 ? shake * 0.25 : 0;
+  camera.position.set(pl.x + (Math.random() - 0.5) * sk, pl.y + EYE + bob - landDip + (Math.random() - 0.5) * sk, pl.z + (Math.random() - 0.5) * sk);
   camera.rotation.set(pitch, yaw, 0);
   aim = paused ? null : ray();
   spAim = paused ? null : spRay(aim);
   if (spAim) aim = null;
   if (!paused) digStep(el);
-  if (aim) { hl.visible = true; hl.position.set(aim.x + 0.5, aim.y + 0.5, aim.z + 0.5); } else hl.visible = false;
+  fx.aim(aim && get(aim.x, aim.y, aim.z) !== TRUNK ? aim : null);
   // 水の中は青く
   const under = get(Math.floor(camera.position.x), Math.floor(camera.position.y), Math.floor(camera.position.z)) === WATER;
   if (under) scene.fog.color.setHex(0x3f78a8);
@@ -958,14 +1019,24 @@ function frame(now) {
   U.sunV.value.copy(sunDir).transformDirection(camera.matrixWorldInverse);
   U.viewInv.value.setFromMatrix4(camera.matrixWorld);
   spDraw();
-  post.render(scene, camera, null, {dk: dkNow, dkc: dkCol, under});
+  trees.uTime.value = now / 1000;
+  trees.update(el);
+  fx.hand.set(inv[sel] ? inv[sel].id : 0);
+  nearT -= el;
+  if (nearT <= 0) { nearT = 1; nearTrees = treeList.filter(t => !cutTrees.has(t.id) && TREEKIND[t.kind].drops.some(d => d[0] === LEAF) && Math.hypot(t.x - pl.x, t.z - pl.z) < 26).map(t => { const c = trees.crown(t); return {x: t.x + 0.5, y: c.y, z: t.z + 0.5, r: c.r}; }); }
+  fx.update(el, now, {pl, moving, night: dkNow / DARKM, sunC: sun.color, ambC: hemi.color, sunDir, trees: nearTrees, paused});
+  post.render(scene, camera, fx.handScene, {dk: dkNow, dkc: dkCol, under});
 }
 
 async function boot() {
   const d = load();
   generate(seed);
   for (const k in edits) world[+k] = edits[k];
+  plantTrunks();
   await loadTex();
+  fx = makeFx({scene, camera, get, solid, tex, BL, pickup, viewH: () => renderer.domElement.height});
+  trees = await makeTrees({scene, get, solid, hash, fbm, W, H, CH, shadowDirty: () => { renderer.shadowMap.needsUpdate = true; }});
+  for (const t of treeList) if (!cutTrees.has(t.id)) trees.add(t);
   for (let cz = 0; cz < NC; cz++) for (let cx = 0; cx < NC; cx++) buildChunk(cx, cz);
   if (d && d.p) { [pl.x, pl.y, pl.z, yaw, pitch] = d.p; if (hitsAt(pl.x, pl.y, pl.z)) spawn(); } else spawn();
   if (d && Array.isArray(d.inv) && d.inv.length === SLOTS) inv = d.inv;
@@ -980,7 +1051,7 @@ async function boot() {
   spInit();
   resize();
   drawBar();
-  window.CRAFT = {get snd() { return Object.fromEntries(Object.entries(SBUF).map(([k, v]) => [k, v.filter(Boolean).length])); }, hourAt, setDay: v => { daySec = v; }, get, setBlock, pl, ray, chunks, world, look, get inv() { return inv; }, addItem, craft, RECIPES, dbg: {scene, sun, renderer, camera, hemi}, sps, spRay, setView: (y, p) => { yaw = y; pitch = p; }, get spH() { return spH; }, spHop, digAt: (x, y, z) => { const got = get(x, y, z); setBlock(x, y, z, 0); addItem(BL[got].drop || got, 1); drawBar(); }};   // たしかめ用
+  window.CRAFT = {get snd() { return Object.fromEntries(Object.entries(SBUF).map(([k, v]) => [k, v.filter(Boolean).length])); }, hourAt, setDay: v => { daySec = v; }, get, setBlock, pl, ray, chunks, world, look, get inv() { return inv; }, addItem, craft, RECIPES, dbg: {scene, sun, renderer, camera, hemi, post}, treeList, get fx() { return fx; }, fellTree, dig: v => { digging = v; }, sps, spRay, setView: (y, p) => { yaw = y; pitch = p; }, get spH() { return spH; }, spHop, digAt: (x, y, z) => { const got = get(x, y, z); setBlock(x, y, z, 0); addItem(BL[got].drop || got, 1); drawBar(); }};   // たしかめ用
   requestAnimationFrame(frame);
 }
 boot().catch(showErr);
