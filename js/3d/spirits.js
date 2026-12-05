@@ -23,8 +23,8 @@ export function poseFr(mo,ph){const m=POSE.mo[mo]||POSE.mo.stand,n=m[1],one=m[2]
 
 export class Spirits{
   constructor(scene){this.scene=scene;this.M={};this.cap={};this.blob=null;this.P={};this.pq=null}
-  async load(cloth){
-    const [buf,pbuf]=await Promise.all([SPFILE,POSEFILE].map(async f=>(await fetch(f)).arrayBuffer())),dotW=HULL.w/ISOPT;
+  async load(cloth,base=''){/* base：ファイルの場所の前につける文字（べつのページ craft/ からは '../'） */
+    const [buf,pbuf]=await Promise.all([SPFILE,POSEFILE].map(async f=>(await fetch(base+f)).arrayBuffer())),dotW=HULL.w/ISOPT;
     /* 表情の目の絵（属性・層ごとのならび）：1つのテクスチャ */
     const FC=POSE.face,fa=new Uint8Array(pbuf,FC.tex[0],FC.tex[1]).slice(),ftex=new THREE.DataTexture(fa,FC.cw*FC.xl.length,FC.ch*ELS.length,THREE.RGBAFormat);ftex.magFilter=ftex.minFilter=THREE.NearestFilter;ftex.needsUpdate=true;this.xl=FC.xl;
     /* 骨の表：属性・コマ・列ごとに、回転（Int16 ×32767）と場所（Int16 ×tq） */
