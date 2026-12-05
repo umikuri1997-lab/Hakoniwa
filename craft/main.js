@@ -115,7 +115,7 @@ function load() {
 }
 function save() {
   saveT = 0;
-  try { localStorage.setItem(SAVEKEY, JSON.stringify({seed, edits, p: [pl.x, pl.y, pl.z, yaw, pitch], inv})); } catch (e) { /* いっぱいのときは、のこせない */ }
+  try { localStorage.setItem(SAVEKEY, JSON.stringify({seed, edits, p: [pl.x, pl.y, pl.z, yaw, pitch], inv, daySec})); } catch (e) { /* いっぱいのときは、のこせない */ }
 }
 
 // ---- 3D ----
@@ -123,15 +123,111 @@ const cv = $('cv');
 const renderer = new THREE.WebGLRenderer({canvas: cv, antialias: false});
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 const scene = new THREE.Scene();
-const SKY = 0x9ccbe8;
-scene.background = new THREE.Color(SKY);
-scene.fog = new THREE.Fog(SKY, 40, 90);
+scene.fog = new THREE.Fog(0x9ccbe8, 40, 90);
 const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 160);
 camera.rotation.order = 'YXZ';
-scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7a66, 1.6));
+const hemi = new THREE.HemisphereLight(0xffffff, 0x8a7a66, 1.6);
+scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff4e0, 1.5);
-sun.position.set(0.5, 1, 0.3);
 scene.add(sun);
+
+// ---- 昼と夜 ----
+// 時刻の色：はこにわぐらしの DAYC（js/daycolor.js）の 3D の光の数字をそのまま写した物。
+// sun＝日なたの色、amb＝かげの色、sky＝[地平線の赤,緑,青, 上の赤,緑,青]、el＝日（夜は月）の高さ（度）
+const DAYC = [
+  {h: 0, sun: [196, 202, 240], amb: [176, 184, 230], sky: [34, 40, 82, 8, 12, 36], el: 50},
+  {h: 4.5, sun: [204, 210, 242], amb: [184, 192, 234], sky: [44, 50, 96, 12, 16, 44], el: 50},
+  {h: 5.75, sun: [255, 212, 214], amb: [214, 198, 226], sky: [236, 176, 186, 96, 100, 170], el: 8},
+  {h: 6.5, sun: [255, 234, 222], amb: [232, 226, 238], sky: [246, 214, 206, 92, 150, 214], el: 22},
+  {h: 8, sun: [255, 255, 255], amb: [255, 255, 255], sky: [215, 236, 240, 47, 134, 214], el: 57},
+  {h: 15.5, sun: [255, 250, 240], amb: [250, 248, 252], sky: [215, 236, 240, 47, 134, 214], el: 45},
+  {h: 17, sun: [255, 212, 166], amb: [236, 214, 216], sky: [255, 206, 160, 86, 132, 204], el: 18},
+  {h: 18.3, sun: [255, 182, 150], amb: [220, 190, 212], sky: [240, 150, 128, 70, 72, 150], el: 6},
+  {h: 19.3, sun: [190, 190, 240], amb: [170, 172, 228], sky: [86, 84, 150, 26, 32, 84], el: 40},
+  {h: 21, sun: [200, 206, 240], amb: [180, 188, 232], sky: [40, 46, 90, 10, 14, 40], el: 50},
+  {h: 24, sun: [196, 202, 240], amb: [176, 184, 230], sky: [34, 40, 82, 8, 12, 36], el: 50},
+];
+// 夜の暗さ：はこにわぐらしの darkness()（ふだんの月 .66）と夜の暗さの色 dk を、画面にかさねる
+const DARKM = 0.66;
+const DK = [{h: 0, c: [12, 16, 50]}, {h: 4.5, c: [16, 20, 58]}, {h: 5.75, c: [64, 40, 92]}, {h: 6.5, c: [90, 60, 90]}, {h: 17, c: [96, 52, 44]}, {h: 18.3, c: [84, 42, 74]}, {h: 19.3, c: [42, 36, 104]}, {h: 21, c: [20, 24, 70]}, {h: 24, c: [12, 16, 50]}];
+function darkness(h) {
+  if (h >= 7 && h < 17) return 0;
+  if (h >= 17 && h < 20.5) return (h - 17) / 3.5 * DARKM;
+  if (h >= 20.5 || h < 4.5) return DARKM;
+  return DARKM * (1 - (h - 4.5) / 2.5);
+}
+// 1日20分：昼（7〜17時）10分・夕方（17〜20.5時）1分半・夜（20.5〜4.5時）7分・朝（4.5〜7時）1分半。[はじめの時刻, おわりの時刻, 実際の秒]
+const DAYSEG = [[7, 17, 600], [17, 20.5, 90], [20.5, 28.5, 420], [28.5, 31, 90]];
+const DAYSEC = 1200;
+function hourAt(sec) {                    // 1日のはじめ（朝7時）からの秒 → 時刻
+  let t = ((sec % DAYSEC) + DAYSEC) % DAYSEC;
+  for (const [a, b, d] of DAYSEG) { if (t < d) return (a + (b - a) * t / d) % 24; t -= d; }
+  return 7;
+}
+let daySec = 60;                          // 朝8時ごろからはじめる
+function lerpRow(tab, h, k) {
+  let i = 0; while (i < tab.length - 2 && tab[i + 1].h <= h) i++;
+  const a = tab[i], b = tab[i + 1], t = Math.max(0, Math.min(1, (h - a.h) / (b.h - a.h)));
+  const A = [].concat(a[k]), B = [].concat(b[k]);
+  return A.map((v, j) => v + (B[j] - v) * t);
+}
+// 空：地平線から上へのぐらでーしょんの大きな球（カメラについてくる）
+const skyGeo = new THREE.SphereGeometry(150, 16, 12);
+skyGeo.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(skyGeo.attributes.position.count * 3), 3));
+const sky = new THREE.Mesh(skyGeo, new THREE.MeshBasicMaterial({vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false}));
+sky.renderOrder = -1;
+scene.add(sky);
+// 雲：ブロックの雲の層（ゆっくり流れる）
+const CLOUDY = 62;
+const cloudTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d');
+  // くりかえしてつながるように、8マスでまわりこむ値のノイズ（1マス＝8ドット）
+  const P = 8, hv = (i, j) => hash(((i % P) + P) % P, ((j % P) + P) % P, 91);
+  g.fillStyle = '#fff';
+  for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
+    const fx = x / 8, fy = y / 8, i = Math.floor(fx), j = Math.floor(fy), u = fx - i, w = fy - j;
+    const a = hv(i, j), b = hv(i + 1, j), c = hv(i, j + 1), d = hv(i + 1, j + 1);
+    const v = a + (b - a) * u + (c - a) * w + (a - b - c + d) * u * w;
+    if (v > 0.6) g.fillRect(x, y, 1, 1);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(4, 4);
+  return t;
+})();
+const cloudMat = new THREE.MeshBasicMaterial({map: cloudTex, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide});
+const clouds = new THREE.Mesh(new THREE.PlaneGeometry(1024, 1024), cloudMat);   // 1マス＝4ブロック
+clouds.rotation.x = -Math.PI / 2;
+clouds.position.set(W / 2, CLOUDY, W / 2);
+scene.add(clouds);
+const nightEl = document.getElementById('night');
+const skyHor = new THREE.Color();
+function applyDay(under) {
+  const h = hourAt(daySec);
+  const S = lerpRow(DAYC, h, 'sun'), A = lerpRow(DAYC, h, 'amb'), K = lerpRow(DAYC, h, 'sky'), el = lerpRow(DAYC, h, 'el')[0];
+  sun.color.setRGB(S[0] / 255, S[1] / 255, S[2] / 255, THREE.SRGBColorSpace);
+  hemi.color.setRGB(A[0] / 255, A[1] / 255, A[2] / 255, THREE.SRGBColorSpace);
+  // 日は東（+x）から西へ。夜は月が同じ道を通る
+  const day = h >= 6 && h < 18, a = ((day ? h - 6 : (h + 6) % 24) / 12) * Math.PI;
+  const e = el * Math.PI / 180;
+  sun.position.set(Math.cos(a) * Math.cos(e), Math.sin(e), 0.3);
+  skyHor.setRGB(K[0] / 255, K[1] / 255, K[2] / 255, THREE.SRGBColorSpace);
+  const top = new THREE.Color().setRGB(K[3] / 255, K[4] / 255, K[5] / 255, THREE.SRGBColorSpace);
+  const pos = skyGeo.attributes.position, col = skyGeo.attributes.color;
+  for (let i = 0; i < pos.count; i++) {
+    const t = Math.max(0, Math.min(1, pos.getY(i) / 150 * 1.6));
+    const c = skyHor.clone().lerp(top, t);
+    col.setXYZ(i, c.r, c.g, c.b);
+  }
+  col.needsUpdate = true;
+  cloudMat.color.setRGB(S[0] / 255, S[1] / 255, S[2] / 255, THREE.SRGBColorSpace);
+  if (!under) scene.fog.color.copy(skyHor);
+  const d = darkness(h), dk = lerpRow(DK, h, 'c');
+  nightEl.style.background = `rgb(${dk.map(Math.round).join(',')})`;
+  nightEl.style.opacity = d.toFixed(3);
+  return h;
+}
 
 const texNames = [...new Set(BL.slice(1).flatMap(b => b.all ? [b.all] : [b.top, b.side, b.bot]))];
 const tex = {}, mats = {};
@@ -495,6 +591,7 @@ $('howTouch').style.display = touchUI ? '' : 'none';
 $('jump').style.display = touchUI ? 'block' : 'none';
 
 let paused = true;
+const clockEl = $('clock');
 function openSheet(id) { $(id).style.display = 'flex'; paused = true; digging = false; if (document.pointerLockElement) document.exitPointerLock(); }
 function closeSheet(id) { $(id).style.display = 'none'; paused = false; last = performance.now(); if (!touchUI) cv.requestPointerLock?.(); }
 $('start').onclick = () => closeSheet('help');
@@ -627,7 +724,12 @@ function frame(now) {
   if (aim) { hl.visible = true; hl.position.set(aim.x + 0.5, aim.y + 0.5, aim.z + 0.5); } else hl.visible = false;
   // 水の中は青く
   const under = get(Math.floor(camera.position.x), Math.floor(camera.position.y), Math.floor(camera.position.z)) === WATER;
-  scene.fog.color.setHex(under ? 0x3f78a8 : SKY);
+  if (under) scene.fog.color.setHex(0x3f78a8);
+  if (!paused) daySec += el;
+  const h = applyDay(under);
+  sky.position.copy(camera.position);
+  cloudTex.offset.x = (daySec * 0.8 / 256) % 1;   // 雲は1秒に0.8ブロック流れる（もよう1まい＝256ブロック）
+  clockEl.textContent = Math.floor(h) + ':' + String(Math.floor(h % 1 * 60)).padStart(2, '0');
   scene.fog.near = under ? 1 : 40; scene.fog.far = under ? 14 : 90;
   if (saveT) { saveT += el; if (saveT > 2) save(); }
   renderer.render(scene, camera);
@@ -641,9 +743,10 @@ async function boot() {
   for (let cz = 0; cz < NC; cz++) for (let cx = 0; cx < NC; cx++) buildChunk(cx, cz);
   if (d && d.p) { [pl.x, pl.y, pl.z, yaw, pitch] = d.p; if (hitsAt(pl.x, pl.y, pl.z)) spawn(); } else spawn();
   if (d && Array.isArray(d.inv) && d.inv.length === SLOTS) inv = d.inv;
+  if (d && d.daySec >= 0) daySec = d.daySec;
   resize();
   drawBar();
-  window.CRAFT = {get, setBlock, pl, ray, chunks, world, look, get inv() { return inv; }, addItem, craft, RECIPES, digAt: (x, y, z) => { const got = get(x, y, z); setBlock(x, y, z, 0); addItem(BL[got].drop || got, 1); drawBar(); }};   // たしかめ用
+  window.CRAFT = {hourAt, setDay: v => { daySec = v; }, get, setBlock, pl, ray, chunks, world, look, get inv() { return inv; }, addItem, craft, RECIPES, digAt: (x, y, z) => { const got = get(x, y, z); setBlock(x, y, z, 0); addItem(BL[got].drop || got, 1); drawBar(); }};   // たしかめ用
   requestAnimationFrame(frame);
 }
 boot().catch(showErr);
