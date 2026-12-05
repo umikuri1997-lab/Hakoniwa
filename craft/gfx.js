@@ -115,15 +115,15 @@ void main(){vec3 d=normalize(vD);float t=clamp(d.y*1.5,0.,1.);
   mesh.renderOrder = -10; mesh.frustumCulled = false;
   scene.add(mesh);
   // 雲：やわらかい綿のかたまりが流れる（2そう）。日の色にそまる
-  const cu = {uT: {value: 0}, uSunC: {value: new THREE.Color()}, uAmbC: {value: new THREE.Color()}, uOff: {value: new THREE.Vector2()}, uK: {value: 1}};
+  const cu = {uT: {value: 0}, uSunC: {value: new THREE.Color()}, uAmbC: {value: new THREE.Color()}, uOff: {value: new THREE.Vector2()}, uK: {value: 1}, uCov: {value: 0}};
   const cm = new THREE.ShaderMaterial({
     uniforms: cu, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false,
     vertexShader: 'varying vec2 vP;varying vec2 vWxz;void main(){vec4 w=modelMatrix*vec4(position,1.);vP=w.xz;vWxz=w.xz-cameraPosition.xz;gl_Position=projectionMatrix*viewMatrix*w;}',
-    fragmentShader: `uniform float uT,uK;uniform vec3 uSunC,uAmbC;uniform vec2 uOff;varying vec2 vP;varying vec2 vWxz;
+    fragmentShader: `uniform float uT,uK,uCov;uniform vec3 uSunC,uAmbC;uniform vec2 uOff;varying vec2 vP;varying vec2 vWxz;
 ${NOISE}
 void main(){vec2 p=(vP+uOff)/46.;float n=fbm3(p)+.5*fbm3(p*2.7+11.)-.25;
-  float a=smoothstep(.52,.74,n);float core=smoothstep(.6,.95,n);
-  vec3 col=mix(uAmbC*.85+uSunC*.25,uAmbC*.6+uSunC*.75,core);
+  float a=smoothstep(.52-.42*uCov,.74-.3*uCov,n);float core=smoothstep(.6,.95,n);
+  vec3 col=mix(uAmbC*.85+uSunC*.25,uAmbC*.6+uSunC*.75,core)*(1.-.38*uCov);
   a*=uK*.92*(1.-smoothstep(260.,420.,length(vWxz)));if(a<.01)discard;gl_FragColor=vec4(col,a);}`,
   });
   const cg = new THREE.PlaneGeometry(900, 900); cg.rotateX(-Math.PI / 2);
