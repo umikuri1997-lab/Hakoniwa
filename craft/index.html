@@ -24,6 +24,10 @@ button.lackb{opacity:.45}
 /* 上：時計・ボタン */
 #clock{position:fixed;left:10px;top:calc(10px + env(safe-area-inset-top));display:flex;align-items:center;gap:6px;height:40px;padding:0 14px 0 10px;border-radius:20px;font-size:20px;font-variant-numeric:tabular-nums;pointer-events:none}
 #clock svg{width:22px;height:22px;fill:var(--acc)}
+#pw{position:fixed;left:10px;top:calc(56px + env(safe-area-inset-top));display:flex;align-items:baseline;gap:6px;height:32px;padding:0 12px;border-radius:16px;font-size:15px;line-height:32px;pointer-events:none}
+#pw b{font-size:20px;font-variant-numeric:tabular-nums}
+#fBody .tabs{display:flex;gap:6px;margin:0 0 10px;flex-wrap:wrap}
+#fBody .tabs button.on{background:var(--acc);color:#fff}
 #menu{position:fixed;right:10px;top:calc(10px + env(safe-area-inset-top));display:flex;gap:8px}
 /* 下：バーと、えらんだ物の名前 */
 #bar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(10px + env(safe-area-inset-bottom));display:flex;gap:4px;padding:5px;border-radius:14px}
@@ -113,6 +117,7 @@ button.lackb{opacity:.45}
 <div id="prog"><i></i></div>
 <div id="bubbles"></div>
 <div id="clock" class="pn"><span id="clockIc"></span><span id="clockT"></span></div>
+<div id="pw" class="pn"><b id="pwN">0</b><span>パワー</span></div>
 <div id="menu"><button id="bagBtn">もちもの</button><button id="helpBtn">メニュー</button></div>
 <div id="feed"></div>
 <div id="name" class="pn show">読みこみ中…</div>

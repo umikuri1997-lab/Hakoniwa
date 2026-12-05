@@ -7,7 +7,7 @@ const MIME={'.html':'text/html','.js':'text/javascript','.json':'application/jso
   const p=await b.newPage({viewport:{width:800,height:600}});const errs=[];p.on('pageerror',e=>errs.push(String(e)));
   await p.route('http://hk.test/**',r=>{const f=path.join(ROOT,decodeURIComponent(new URL(r.request().url()).pathname));if(!fs.existsSync(f))return r.fulfill({status:404,body:''});r.fulfill({status:200,body:fs.readFileSync(f),contentType:MIME[path.extname(f)]||'application/octet-stream'})});
   await p.goto('http://hk.test/craft/index.html');await p.waitForFunction(()=>window.CRAFT,null,{timeout:180000});await p.click('#start');
-  const r=await p.evaluate(()=>{const C=CRAFT,F=C.furn,M=C.MATID,FI=C.FURNID,out={};C.setDay(100);
+  const r=await p.evaluate(()=>{const C=CRAFT,F=C.furn,M=C.MATID,FI=C.FURNID,out={};C.learnAll();C.welcomeAll();C.setDay(100);
     const Y=F.yard();out.yard=!!Y;const top=(x,z)=>{let y=63;while(y>0&&!C.get(x,y,z))y--;return y+1};
     const fp=id=>{for(let t=0;t<60;t++){const x=Y.x-6+(t%12),z=Y.z+2+Math.floor(t/12);const y=top(x,z);if(F.canPut(id,x,y,z,0))return F.add(id,x,y,z,0)}};
     C.addItem(9,40);C.addItem(3,10);C.addItem(M.eda,4);C.addItem(M.kasa,6);

@@ -6,6 +6,7 @@ import {makeTrees, TREEKIND} from './trees.js';
 import {makeFx} from './fx.js';
 import {makeLife} from './life.js';
 import {shapeQuads, shapeBoxes} from './shape.js';
+import {OTAKI, LEARN, KWR, GEAR, WELCOME, FIRST, gearAt} from './power.js';
 import {makeRain} from './rain.js';
 import {makeFurn, FURN, LOOM, ORDERMAX, FURNCAT} from './furn.js';
 import {Spirits} from '../js/3d/spirits.js';
@@ -81,7 +82,7 @@ const MATID = {wood: LOG, stone: STONE, ...Object.fromEntries(BL.map((b, i) => b
 const FURNID = Object.fromEntries(BL.map((b, i) => b && b.furn ? [b.furn, i] : null).filter(Boolean));
 const isThing = id => !!(BL[id].item || BL[id].furn);   // ブロックでない物
 const STACK = 64;                        // ひとまとめの数
-const SLOTS = 36;                        // もちもののマス（はじめの9つが下のバー）
+let SLOTS = 36;                          // もちもののマス（はじめの9つが下のバー。道具の強化でふえる）
 // レシピ：in＝いる物と数、out＝できる物と数
 const RECIPES = [
   {in: [[LOG, 1]], out: [8, 4]},
@@ -90,21 +91,21 @@ const RECIPES = [
   {in: [[8, 4]], out: [13, 4]},
   {in: [[DRY, 4]], out: [11, 2]},
   {in: [[LEAF, 4]], out: [14, 1]},
-  {in: [[LOG, 6]], out: [WOODPATH, 10]},
-  {in: [[LOG, 3]], out: [HWALL, 10]},
-  {in: [[LOG, 5]], out: [LOGWALL, 10]},
-  {in: [[LOG, 3], [STONE, 2]], out: [PLASTER, 10]},
-  {in: [[LOG, 3], [STONE, 2]], out: [YOZORA, 10]},
-  {in: [[LOG, 5]], out: [FENCE, 10]},
-  {in: [[LOG, 3]], out: [GATE, 1]},
-  {in: [[LOG, 2]], out: [DOOR, 1]},
-  {in: [[LOG, 3]], out: [YDOOR, 1]},
-  {in: [[LOG, 2]], out: [PANE, 1]},
-  {in: [[LOG, 8]], out: [LADDER, 1]},
-  {in: [[LOG, 25]], out: [STAIRS, 1]},
-  {in: [[STONE, 20]], out: [SLOPE, 1]},
-  {in: [[LOG, 4]], out: [BRIDGE, 1]},
-  {in: [[LOG, 1]], out: [BEDGE, 10]},
+  {k: 'woodpath', in: [[LOG, 6]], out: [WOODPATH, 10]},
+  {k: 'hwall', in: [[LOG, 3]], out: [HWALL, 10]},
+  {k: 'logwall', in: [[LOG, 5]], out: [LOGWALL, 10]},
+  {k: 'plasterwall', in: [[LOG, 3], [STONE, 2]], out: [PLASTER, 10]},
+  {k: 'yozorawall', in: [[LOG, 3], [STONE, 2]], out: [YOZORA, 10]},
+  {k: 'fence', in: [[LOG, 5]], out: [FENCE, 10]},
+  {k: 'gate', in: [[LOG, 3]], out: [GATE, 1]},
+  {k: 'door', in: [[LOG, 2]], out: [DOOR, 1]},
+  {k: 'yozoradoor', in: [[LOG, 3]], out: [YDOOR, 1]},
+  {k: 'window', in: [[LOG, 2]], out: [PANE, 1]},
+  {k: 'ladder_wood', in: [[LOG, 8]], out: [LADDER, 1]},
+  {k: 'stairs_wood', in: [[LOG, 25]], out: [STAIRS, 1]},
+  {k: 'slope_earth', in: [[STONE, 20]], out: [SLOPE, 1]},
+  {k: 'bridge', in: [[LOG, 4]], out: [BRIDGE, 1]},
+  {k: 'bedge', in: [[LOG, 1]], out: [BEDGE, 10]},
   {in: [[LOG, FURN.wbench.mat.wood], [STONE, FURN.wbench.mat.stone]], out: [FURNID.wbench, 1]},   // 作業台は、どこでも作れる（ほかの家具は作業台で）
 ];
 const opaque = id => id > 0 && !BL[id].cut && !BL[id].water && !BL[id].tree;
@@ -233,19 +234,22 @@ function plantTrunks() {
 }
 
 // ---- セーブ（はじめの世界の種と、かえたブロックだけ） ----
+// パワー（power.js）：pt パワー・rem おたきあげののこり・know おぼえた物・gear 道具の段・els いるせいれい
+let pw = {pt: 0, rem: {}, know: {}, gear: {dig: 0, bag: 0, walk: 0}, els: [FIRST[0]]};
+const known = k => !(k in LEARN) && !KWR.has(k) || !!pw.know[k];   // 作れるか（おぼえた物・はじめから作れる物）
 let seed = 1, edits = {}, saveT = 0, furnSave = null;
 let smeta = {};                          // 形のブロックの向き・ひらき：マスの番号 → 下2ビット＝向き・4＝ひらいている・8＝ドアの上
 function load() {
   try {
     const d = JSON.parse(localStorage.getItem(SAVEKEY) || 'null');
-    if (d && d.seed) { seed = d.seed; furnSave = d.furn || null; edits = d.edits || {}; smeta = d.sm || {}; cutTrees = new Map(d.cut || []); for (const [k, t] of d.mow || []) mowedM.set(k, t); for (const [k, t] of d.pf || []) planted.set(k, t); for (const [k, t] of d.ber || []) picked.set(k, t); return d; }
+    if (d && d.seed) { seed = d.seed; furnSave = d.furn || null; edits = d.edits || {}; smeta = d.sm || {}; if (d.pw) pw = {...pw, ...d.pw}; cutTrees = new Map(d.cut || []); for (const [k, t] of d.mow || []) mowedM.set(k, t); for (const [k, t] of d.pf || []) planted.set(k, t); for (const [k, t] of d.ber || []) picked.set(k, t); return d; }
   } catch (e) { /* こわれたセーブは使わない */ }
   seed = 1 + Math.floor(Math.random() * 1e6); edits = {};
   return null;
 }
 function save() {
   saveT = 0;
-  try { localStorage.setItem(SAVEKEY, JSON.stringify({seed, edits, sm: smeta, cut: [...cutTrees], mow: [...mowedM], pf: [...planted], ber: [...picked], furn: furn && furn.dump(), cnt: life && life.cnt, p: [pl.x, pl.y, pl.z, yaw, pitch], inv, daySec})); } catch (e) { /* いっぱいのときは、のこせない */ }
+  try { localStorage.setItem(SAVEKEY, JSON.stringify({seed, edits, sm: smeta, pw, cut: [...cutTrees], mow: [...mowedM], pf: [...planted], ber: [...picked], furn: furn && furn.dump(), cnt: life && life.cnt, p: [pl.x, pl.y, pl.z, yaw, pitch], inv, daySec})); } catch (e) { /* いっぱいのときは、のこせない */ }
 }
 
 
@@ -618,6 +622,30 @@ function startCell() {
   return findGrass(Math.round(W / 2 + Math.cos(a) * ISLE.R * START_AT), Math.round(W / 2 + Math.sin(a) * ISLE.R * START_AT));
 }
 const START_AT = 0.38;
+const TEMPLE_AT = 10;                    // 神殿を置く、はじめの場所からのきょり（ブロック）
+// 神殿の場所をさがして、地面をならして置く（木・水・海のない所を、北のほうからさがす）
+function placeTemple() {
+  const [w, d] = FURN.temple.sz;
+  for (let r = TEMPLE_AT; r < TEMPLE_AT + 14; r++) for (let k = 0; k < 24; k++) {
+    const a = -Math.PI / 2 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.22, x = Math.floor(home.x + 0.5 + Math.cos(a) * r) - 1, z = Math.floor(home.z + 0.5 + Math.sin(a) * r);
+    if (!inW(x - 2, 0, z - 2) || !inW(x + w + 2, 0, z + d + 3)) continue;
+    let ok = true, y = 0, n = 0;
+    for (let X = x - 1; X <= x + w && ok; X++) for (let Z = z - 1; Z <= z + d + 1 && ok; Z++) {
+      const t = topY(X, Z), id = get(X, t, Z);
+      if (id !== GRASS && id !== DIRT && id !== DRY && id !== PATH) ok = false;   // 水・石・砂・木の根もとの所は、さける
+      for (let Y = t + 1; Y < t + 4; Y++) if (get(X, Y, Z) === TRUNK) ok = false;
+      y += t; n++;
+    }
+    if (!ok) continue;
+    y = Math.round(y / n);
+    for (let X = x - 1; X <= x + w; X++) for (let Z = z - 1; Z <= z + d + 1; Z++) {
+      for (let Y = y + 1; Y < y + 8; Y++) if (get(X, Y, Z)) { world[idx(X, Y, Z)] = 0; edits[idx(X, Y, Z)] = 0; }
+      for (let Y = Math.min(y, topY(X, Z)) - 0; Y <= y; Y++) { const id = Y === y ? GRASS : DIRT; if (get(X, Y, Z) !== id && (!get(X, Y, Z) || Y === y)) { world[idx(X, Y, Z)] = id; edits[idx(X, Y, Z)] = id; } }
+    }
+    if (furn.canPut('temple', x, y + 1, z, 0)) { furn.add('temple', x, y + 1, z, 0); return true; }
+  }
+  return false;
+}
 const YARDR = 3;                         // 材料置き場を置く、はじめの場所からのきょり（ブロック）                   // はじめの場所（中心から。半径の割合）
 function spawn() {
   const {x, z} = startCell();
@@ -664,7 +692,7 @@ function step(dt) {
   const dive = wet && (head || pitch < DIVE_PITCH) ? fz * Math.sin(pitch) : 0;                // 見ている向きへ泳ぐ（上下）
   if (dive) { fz *= Math.cos(pitch); }
   const under = pl.ground && !wet ? BL[get(Math.floor(pl.x), Math.floor(pl.y - 0.1), Math.floor(pl.z))] : null;
-  const sp = wet ? SWIM : WALK * (under && under.fast || 1);
+  const sp = wet ? SWIM : WALK * (under && under.fast || 1) * gearAt('walk', pw.gear.walk);
   const sn = Math.sin(yaw), cs = Math.cos(yaw);
   // 前は -z（カメラの向き）
   const tx = (mvx * cs - fz * sn) * sp, tz = (-mvx * sn - fz * cs) * sp;
@@ -965,7 +993,7 @@ function digStep(dt) {
   if (aim.furn || aim.weed) { digThing(dt); return; }
   const cur = get(aim.x, aim.y, aim.z), tree = cur === TRUNK ? treeAt.get(idx(aim.x, aim.y, aim.z)) : null;
   const need = tree ? TREEKIND[tree.kind].t : BL[cur].t;
-  digT += dt;
+  digT += dt * gearAt('dig', pw.gear.dig);
   const hit = Math.floor(digT * 1000 / HITMS);
   if (hit > digHit) {
     digHit = hit; fx.hand.swing();
@@ -1037,6 +1065,7 @@ function removeItem(id, n) {
 }
 // 作る：たりるか・入るかをたしかめてから、まとめてへらして入れる
 function craft(r) {
+  if (r.k && !known(r.k)) return 'locked';
   if (r.in.some(([id, n]) => count(id) < n)) return 'lack';
   const save0 = inv.map(it => it && {...it});
   for (const [id, n] of r.in) removeItem(id, n);
@@ -1131,7 +1160,7 @@ function drawBag() {
   // レシピ：いる物を1つでも持っていたら出す
   const rl = $('recipes');
   rl.innerHTML = '';
-  const shown = RECIPES.filter(r => r.in.some(([id]) => count(id) > 0));
+  const shown = RECIPES.filter(r => (!r.k || known(r.k)) && r.in.some(([id]) => count(id) > 0));
   if (!shown.length) { rl.innerHTML = '<p class="none">ブロックをほると、作れる物が出ます。</p>'; return; }
   for (const r of shown) {
     const row = document.createElement('div'); row.className = 'rc';
@@ -1147,7 +1176,8 @@ function drawBag() {
     if (r.in.some(([id, n]) => count(id) < n)) bt.classList.add('lackb');
     bt.onclick = () => {
       const res = craft(r);
-      if (res === 'lack') toast('素材が足りません');
+      if (res === 'locked') toast('神殿で、おぼえてから作れます');
+      else if (res === 'lack') toast('素材が足りません');
       else if (res === 'full') toast('もちものがいっぱいです');
       else playU('wdone', 0.6);
       drawBar();
@@ -1170,12 +1200,14 @@ function openFurn(o) { fOpen = o; openSheet('fsheet'); drawFurn(); }
 $('fClose').onclick = () => { fOpen = null; closeSheet('fsheet'); };
 // 自分で作る（その場で）
 function makeSelf(fid) {
+  if (!known(fid)) { toast('神殿で、おぼえてから作れます'); return false; }
   const L = matList(FURN[fid].mat);
   if (!enough(L)) { toast('素材が足りません'); return false; }
   takeAll(L); receive(FURNID[fid], 1); playU('wdone', 0.6); saveT = saveT || 1; return true;
 }
 // せいれいにたのむ：素材は、いまとっておく（とりけすと、もどる）
 function order(k, at) {
+  if (k !== 'nuno' && !known(k)) { toast('神殿で、おぼえてから作れます'); return false; }
   const L = k === 'nuno' ? loomGrass() : matList(FURN[k].mat);
   if (!L || !enough(L)) { toast('素材が足りません'); return false; }
   if (furn.ordersAt(at).length >= (k === 'nuno' ? LOOM.cap : ORDERMAX)) { toast('もう、たのめません'); return false; }
@@ -1196,7 +1228,7 @@ function loomGrass() { const k = LOOM.grass.map(g => MATID[g]).sort((a, b) => ha
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 const needTxt = L => L.map(([id, n]) => { const h = haveN(id); return '<span' + (h < n ? ' class="lack"' : '') + '>' + BL[id].n + '（' + h + '/' + n + '）</span>'; }).join(' ');
 function rcRow(iconId, title, sub, btns) {
-  const row = el('div', 'rc'); row.appendChild(iconCopy(iconId)); row.appendChild(el('div', '', title + '<br><small>' + sub + '</small>'));
+  const row = el('div', 'rc'); if (iconId >= 0) row.appendChild(iconCopy(iconId)); row.appendChild(el('div', '', title + '<br><small>' + sub + '</small>'));
   for (const [t, fn, off, pri] of btns) { const b = el('button', pri ? 'pri' : ''); b.textContent = t; if (off) b.classList.add('lackb'); b.onclick = () => { fn(); drawFurn(); drawBar(); }; row.appendChild(b); }
   return row;
 }
@@ -1212,18 +1244,96 @@ function ordersBox(o, cap) {
   }
   return box;
 }
+// ---- パワーと神殿（power.js）：おたきあげ・おぼえる・強化・せいれいをむかえる ----
+const pwN = $('pwN');
+const pwShow = () => { pwN.textContent = pw.pt; };
+function addPower(n) { pw.pt += n; pwShow(); saveT = saveT || 1; }
+const OFFERS = ['wood', 'stone', 'eda', 'shina', 'kasa', 'funba', 'nuno'];   // 神殿にささげられる素材
+const SPNAME = {earth: '土', water: '水', fire: '火', wind: '風', wood: '木'};
+// おぼえる物の番号（家具は、そのまま・ブロックは、名前から）
+const LEARNID = {woodpath: WOODPATH, hwall: HWALL, logwall: LOGWALL, plasterwall: PLASTER, gate: GATE, door: DOOR, window: PANE, ladder_wood: LADDER, stairs_wood: STAIRS, slope_earth: SLOPE, bridge: BRIDGE, bedge: BEDGE};
+const learnId = k => LEARNID[k] != null ? LEARNID[k] : FURNID[k];
+const learnMat = k => LEARNID[k] != null ? RECIPES.find(r => r.k === k).in : matList(FURN[k].mat);
+function offer(key, n) {
+  const id = MATID[key], k = Math.min(n, haveN(id));
+  if (k <= 0) { toast('もっていません'); return; }
+  takeN(id, k);
+  const t = OTAKI[key], r = (pw.rem[key] || 0) + k, p = Math.floor(r / t);
+  pw.rem[key] = r % t; if (!pw.rem[key]) delete pw.rem[key];
+  addPower(p); playU('wdone', 0.5, 1.2); drawBar();
+  toast(p ? 'おたきあげ：パワー+' + p : 'おたきあげ：あと' + (t - pw.rem[key]) + 'こで パワー+1');
+}
+function learn(key) {
+  const c = LEARN[key];
+  if (pw.know[key]) return;
+  if (pw.pt < c) { toast('パワーが足りません（' + c + '）'); return; }
+  pw.pt -= c; pw.know[key] = true; pwShow(); saveT = saveT || 1; playU('wdone', 0.6, 1.3);
+  toast(BL[learnId(key)].n + 'を おぼえました');
+}
+function gearUp(k) {
+  const lv = pw.gear[k], st = GEAR[k].steps[lv];
+  if (!st) return;
+  if (pw.pt < st[1]) { toast('パワーが足りません（' + st[1] + '）'); return; }
+  pw.pt -= st[1]; pw.gear[k] = lv + 1; pwShow();
+  if (k === 'bag') { while (inv.length < st[0]) inv.push(null); SLOTS = st[0]; }
+  saveT = saveT || 1; playU('wdone', 0.6, 1.3); toast(GEAR[k].n + 'が ' + GEAR[k].fmt(st[0]) + ' になりました');
+}
+function welcome() {
+  const el = FIRST.find(e => !pw.els.includes(e));
+  if (!el) return;
+  const c = WELCOME[pw.els.length - 1];
+  if (pw.pt < c) { toast('パワーが足りません（' + c + '）'); return; }
+  const t = furn.list.find(o => o.id === 'temple');
+  if (!t) return;
+  pw.pt -= c; pw.els.push(el); pwShow(); saveT = saveT || 1;
+  const x = t.x + 1, z = t.z + 2;
+  life.summon(el, x, topY(x, z) + 1, z); playU('wdone', 0.6, 1.3);
+  toast(SPNAME[el] + 'のせいれいが、きてくれました');
+}
+let tTab = 0;
+function drawTemple(body) {
+  const tabs = el('div', 'tabs');
+  ['おたきあげ', 'おぼえる', '強化', 'せいれい'].forEach((t, i) => { const b = el('button', i === tTab ? 'on' : ''); b.textContent = t; b.onclick = () => { tTab = i; drawFurn(); }; tabs.appendChild(b); });
+  body.appendChild(tabs);
+  body.appendChild(el('p', 'note', 'パワー　' + pw.pt));
+  const list = el('div', 'list');
+  if (tTab === 0) {
+    body.appendChild(el('p', 'note', '素材をささげると、パワーになります。'));
+    for (const key of OFFERS) {
+      const id = MATID[key], have = haveN(id), t = OTAKI[key], r = pw.rem[key] || 0;
+      list.appendChild(rcRow(id, BL[id].n + '　' + have + 'こ', t + 'こで パワー1' + (r ? '（ためている：' + r + 'こ）' : ''), [['1こ', () => offer(key, 1), !have], ['10こ', () => offer(key, 10), have < 10], ['ぜんぶ', () => offer(key, have), !have, true]]));
+    }
+  } else if (tTab === 1) {
+    const L = Object.keys(LEARN).filter(k => !pw.know[k]);
+    if (!L.length) body.appendChild(el('p', 'note', 'ぜんぶ おぼえました。'));
+    body.appendChild(el('p', 'note', 'おぼえると、そのあとは素材だけで作れます。'));
+    for (const k of L) list.appendChild(rcRow(learnId(k), BL[learnId(k)].n, needTxt(learnMat(k)), [['おぼえる　パワー' + LEARN[k], () => learn(k), pw.pt < LEARN[k], true]]));
+  } else if (tTab === 2) {
+    for (const k in GEAR) {
+      const G = GEAR[k], lv = pw.gear[k], now = gearAt(k, lv), st = G.steps[lv];
+      list.appendChild(rcRow(-1, G.n + '　' + G.fmt(now), st ? 'つぎは ' + G.fmt(st[0]) : 'いちばん つよくなりました', st ? [['よくする　パワー' + st[1], () => gearUp(k), pw.pt < st[1], true]] : []));
+    }
+  } else {
+    const nx = FIRST.find(e => !pw.els.includes(e));
+    for (const e of pw.els) list.appendChild(rcRow(-1, SPNAME[e] + 'のせいれい', 'いっしょに くらしています', []));
+    if (nx) list.appendChild(rcRow(-1, SPNAME[nx] + 'のせいれい', 'むかえると、神殿の前に きてくれます', [['むかえる　パワー' + WELCOME[pw.els.length - 1], welcome, pw.pt < WELCOME[pw.els.length - 1], true]]));
+    else body.appendChild(el('p', 'note', 'みんなで5人です。'));
+  }
+  body.appendChild(list);
+}
 function drawFurn() {
   const o = fOpen; if (!o) return;
   if (!furn.list.includes(o)) { fOpen = null; closeSheet('fsheet'); return; }
   const F = FURN[o.id], body = $('fBody');
   $('fTitle').textContent = F.n; body.innerHTML = '';
-  if (F.ui === 'bench') {
+  if (F.ui === 'temple') drawTemple(body);
+  else if (F.ui === 'bench') {
     body.appendChild(ordersBox(o, ORDERMAX));
     body.appendChild(el('h3', '', '作る'));
     body.appendChild(el('p', 'note', '素材は、もちものと、箱・材料置き場から使います。'));
     const list = el('div', 'list');
     for (const [cat, cn] of FURNCAT) for (const fid in FURN) {
-      if (FURN[fid].fixed || FURN[fid].cat !== cat) continue;
+      if (FURN[fid].fixed || FURN[fid].cat !== cat || !known(fid)) continue;
       if (!list.querySelector('[data-cat="' + cat + '"]')) { const h = el('h4', '', cn); h.dataset.cat = cat; list.appendChild(h); }
       const L = matList(FURN[fid].mat), ok = enough(L);
       list.appendChild(rcRow(FURNID[fid], FURN[fid].n, needTxt(L), [['つくる', () => makeSelf(fid), !ok, true], ['たのむ', () => order(fid, o), !ok || furn.ordersAt(o).length >= ORDERMAX]]));
@@ -1519,7 +1629,7 @@ async function boot() {
     const m = new THREE.Mesh(geo, matFor('water')); m.renderOrder = 1; m.frustumCulled = false; scene.add(m);
   }
   if (d && d.p) { [pl.x, pl.y, pl.z, yaw, pitch] = d.p; if (hitsAt(pl.x, pl.y, pl.z)) spawn(); } else spawn();
-  if (d && Array.isArray(d.inv) && d.inv.length === SLOTS) inv = d.inv;
+  if (d && Array.isArray(d.inv) && d.inv.length >= SLOTS) { inv = d.inv; SLOTS = inv.length; }
   if (d && d.daySec >= 0) daySec = d.daySec;
   // せいれい：ゲームの形・動きのファイルと布の絵を読む
   const cloth = await new THREE.TextureLoader().loadAsync('../' + TEX.cloth);
@@ -1537,18 +1647,20 @@ async function boot() {
       if (inW(x, y, z) && furn.canPut('matyard', x, y, z, 0) && !treeAt.has(idx(x, y, z))) { furn.add('matyard', x, y, z, 0); done = true; }
     }
   }
+  // 神殿：はじめの場所から北へ少しはなれた、たいらな所（地面をならして、3×2マスの神殿を置く）。パワーをわたす場所
+  if (!furn.list.some(o => o.id === 'temple')) placeTemple();
   const SPSHAPE = ['door', 'gate', 'ladder'];   // せいれいが通れる形（ドアは、せいれいがあける）
   life = makeLife({get, solid: id => solid(id) && !(BL[id].shape && SPSHAPE.includes(BL[id].shape)), stand: id => solid(id) && !(BL[id].shape && ['fence', 'edge', 'gate', 'door', 'pane', 'ladder'].includes(BL[id].shape)), inW, topY, hitsAt: (x, y, z, r, h) => hitsAt(x, y, z, r, h, true), landY: (x, y, z) => landY(x, y, z, SP_R, spH), W, H, GRAV, ID: {WATER, STONE, GRASS, TRUNK}, home: () => ({x: home.x + 0.5, z: home.z + 0.5}), spirits, spH: () => spH,
     trees, treeList, TREEKIND, cut: cutTrees, picked, fellTree, setBlock, fx, sfx: playU, pl, hour: () => hourAt(daySec), time: () => daySec, day: dayNo,
     dh: () => ((hourAt(daySec + DT) - hourAt(daySec)) + 24) % 24, rainK: () => wx.rain, decorAt, mow, mowed, save: () => { saveT = saveT || 1; }, camera, bubbles: $('bubbles'),
-    furn, MAT: MATID, orderDone,
+    furn, MAT: MATID, orderDone, elements: () => pw.els,
     near: (x, y, z) => [pl, ...sps].some(o => Math.abs(o.x - x - 0.5) < 1.2 && Math.abs(o.z - z - 0.5) < 1.2 && Math.abs(o.y - y - 1) < 1.5)});
   sps = life.sps; SP_R = life.SP_R;
-  life.init();
+  life.init(); pwShow();
   if (d && d.cnt) Object.assign(life.cnt, d.cnt);
   resize();
   drawBar();
-  window.CRAFT = {setAim: a => { aim = a; }, putFurn, plantSeed, digStep, planted, icon, putShape, toggleShape, save, hitsSp: (x, y, z) => hitsAt(x, y, z, SP_R, spH, true), walkTo: (tx, tz, sec) => { yaw = Math.atan2(-(tx - pl.x), -(tz - pl.z)); keys.KeyW = true; window.CRAFT.run(sec); keys.KeyW = false; }, holdFwd: sec => { keys.KeyW = true; window.CRAFT.run(sec); keys.KeyW = false; }, weedAt, furn, FURN, FURNID, MATID, openFurn, order, makeSelf, place, setSel: i => { sel = i; drawBar(); }, aim: () => aim, frameAim: () => { aim = ray(); return aim; }, get daySec() { return daySec; }, get snd() { return Object.fromEntries(Object.entries(SBUF).map(([k, v]) => [k, v.filter(Boolean).length])); }, hourAt, setDay: v => { daySec = v; }, get, setBlock, pl, ray, chunks, world, look, get inv() { return inv; }, addItem, pickup, craft, RECIPES, dbg: {scene, sun, renderer, camera, hemi, post}, treeList, get fx() { return fx; }, fellTree, dig: v => { digging = v; }, get sps() { return sps; }, life, wx, cut: cutTrees, setWx: k => { wxForce = k; }, regrow, mowed, picked, spRay, setView: (y, p) => { yaw = y; pitch = p; }, get spH() { return spH; }, spTap, run: sec => { for (let t = 0; t < sec; t += DT) { step(DT); life.step(DT); daySec += DT; wxStep(DT); if ((growT -= DT) <= 0) { growT = 2; regrow(); } } }, digAt: (x, y, z) => { const got = get(x, y, z); setBlock(x, y, z, 0); addItem(BL[got].drop || got, 1); drawBar(); }};   // たしかめ用
+  window.CRAFT = {get pw() { return pw; }, known, offer, learn, gearUp, welcome, learnAll: () => { for (const k in LEARN) pw.know[k] = true; }, welcomeAll: () => { pw.pt += 1000; while (FIRST.some(e => !pw.els.includes(e))) welcome(); }, setAim: a => { aim = a; }, putFurn, plantSeed, digStep, planted, icon, putShape, toggleShape, save, hitsSp: (x, y, z) => hitsAt(x, y, z, SP_R, spH, true), walkTo: (tx, tz, sec) => { yaw = Math.atan2(-(tx - pl.x), -(tz - pl.z)); keys.KeyW = true; window.CRAFT.run(sec); keys.KeyW = false; }, holdFwd: sec => { keys.KeyW = true; window.CRAFT.run(sec); keys.KeyW = false; }, weedAt, furn, FURN, FURNID, MATID, openFurn, order, makeSelf, place, setSel: i => { sel = i; drawBar(); }, aim: () => aim, frameAim: () => { aim = ray(); return aim; }, get daySec() { return daySec; }, get snd() { return Object.fromEntries(Object.entries(SBUF).map(([k, v]) => [k, v.filter(Boolean).length])); }, hourAt, setDay: v => { daySec = v; }, get, setBlock, pl, ray, chunks, world, look, get inv() { return inv; }, addItem, pickup, craft, RECIPES, dbg: {scene, sun, renderer, camera, hemi, post}, treeList, get fx() { return fx; }, fellTree, dig: v => { digging = v; }, get sps() { return sps; }, life, wx, cut: cutTrees, setWx: k => { wxForce = k; }, regrow, mowed, picked, spRay, setView: (y, p) => { yaw = y; pitch = p; }, get spH() { return spH; }, spTap, run: sec => { for (let t = 0; t < sec; t += DT) { step(DT); life.step(DT); daySec += DT; wxStep(DT); if ((growT -= DT) <= 0) { growT = 2; regrow(); } } }, digAt: (x, y, z) => { const got = get(x, y, z); setBlock(x, y, z, 0); addItem(BL[got].drop || got, 1); drawBar(); }};   // たしかめ用
   requestAnimationFrame(frame);
 }
 boot().catch(showErr);
