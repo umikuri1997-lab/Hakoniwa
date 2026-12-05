@@ -691,6 +691,7 @@ function pickup(id, n, quiet) {
   const left = addItem(id, n);
   if (left < n) {
     saveT = saveT || 1;
+    feedAdd(id, n - left);
     if (!quiet) { playU('click', 0.35, 1.7); drawBar(); const i = inv.findIndex((it, k) => k < 9 && it && it.id === id); if (i >= 0 && bar.children[i]) { bar.children[i].classList.remove('pop'); void bar.children[i].offsetWidth; bar.children[i].classList.add('pop'); } }
   }
   return left;
@@ -791,7 +792,7 @@ function drawBar() {
     d.addEventListener('pointerdown', e => { e.stopPropagation(); sel = i; sndTap(); drawBar(); });
     bar.appendChild(d);
   }
-  hudText();
+  nameShow();
   if ($('bag').style.display === 'flex') drawBag();
 }
 // もちもの：マスをタップしてえらび、べつのマスをタップすると入れかわる
@@ -799,9 +800,13 @@ let pick = -1;
 function drawBag() {
   const grid = $('grid');
   grid.innerHTML = '';
-  inv.forEach((it, i) => {
+  const order = [];
+  for (let i = 9; i < SLOTS; i++) order.push(i);
+  for (let i = 0; i < 9; i++) order.push(i);
+  order.forEach(i => {
+    const it = inv[i];
+    if (i === 0) { const g = document.createElement('div'); g.className = 'gap'; grid.appendChild(g); }
     const d = slotEl(it, i === pick);
-    if (i < 9) d.classList.add('hb');
     d.onclick = () => {
       sndTap();
       if (pick < 0) { if (it) pick = i; }
@@ -810,20 +815,20 @@ function drawBag() {
     };
     grid.appendChild(d);
   });
-  $('pickName').textContent = pick >= 0 && inv[pick] ? BL[inv[pick].id].n + '（' + inv[pick].n + '）' : '';
+  $('pickName').textContent = pick >= 0 && inv[pick] ? BL[inv[pick].id].n + '（' + inv[pick].n + '）を、うつす先のマスへ' : '';
   // レシピ：いる物を1つでも持っていたら出す
   const rl = $('recipes');
   rl.innerHTML = '';
   const shown = RECIPES.filter(r => r.in.some(([id]) => count(id) > 0));
-  if (!shown.length) { rl.innerHTML = '<p>ブロックをほると、作れる物が出ます。</p>'; return; }
+  if (!shown.length) { rl.innerHTML = '<p class="none">ブロックをほると、作れる物が出ます。</p>'; return; }
   for (const r of shown) {
     const row = document.createElement('div'); row.className = 'rc';
     row.appendChild(iconCopy(r.out[0]));
     const t = document.createElement('div');
-    t.innerHTML = '<b>' + BL[r.out[0]].n + '（' + r.out[1] + '）</b><br>' + r.in.map(([id, n]) => {
+    t.innerHTML = BL[r.out[0]].n + '（' + r.out[1] + '）<br>' + r.in.map(([id, n]) => {
       const have = count(id);
       return '<span' + (have < n ? ' class="lack"' : '') + '>' + BL[id].n + '（' + have + '/' + n + '）</span>';
-    }).join('　');
+    }).join(' ');
     row.appendChild(t);
     const bt = document.createElement('button');
     bt.textContent = 'つくる';
@@ -841,23 +846,53 @@ function drawBag() {
 }
 let toastT = 0;
 function toast(msg) {
-  const el = $('toast'); el.textContent = msg; el.style.display = 'block';
+  const el = $('toast'); el.textContent = msg; el.style.display = 'none'; void el.offsetWidth; el.style.display = 'block';
   clearTimeout(toastT); toastT = setTimeout(() => { el.style.display = 'none'; }, 1600);
 }
 function openBag() { pick = -1; openSheet('bag'); drawBag(); }
 
 // ---- 画面の文 ----
 const touchUI = matchMedia('(pointer:coarse)').matches;
-function hudText() {
-  const it = inv[sel];
-  $('hud').innerHTML = '<b>' + (it ? BL[it.id].n + '（' + it.n + '）' : 'なにもない') + '</b><br>' + (touchUI ? '長おし：ほる ／ タップ：置く' : '左クリック長おし：ほる ／ 右クリック：置く');
+// えらんだ物の名前：かえたときだけ、バーの上に出す
+const NAME_MS = 1800, FEED_MS = 2200, FEED_MAX = 4;
+let nameT = 0, nameKey = '';
+function nameShow() {
+  const it = inv[sel], key = sel + ':' + (it ? it.id : 0);
+  if (key === nameKey) return;
+  nameKey = key;
+  const el = $('name');
+  clearTimeout(nameT); el.classList.remove('show');
+  if (!it) return;
+  el.textContent = BL[it.id].n; void el.offsetWidth; el.classList.add('show');
+  nameT = setTimeout(() => el.classList.remove('show'), NAME_MS);
+}
+// ひろった物：同じ物は1行にまとめて数をふやす
+const feedRows = new Map();
+function feedAdd(id, n) {
+  const box = $('feed');
+  let r = feedRows.get(id);
+  if (!r) {
+    r = {el: document.createElement('div'), n: 0, txt: document.createElement('span'), t: 0};
+    r.el.className = 'pn'; const c = iconCopy(id); r.el.appendChild(c); r.el.appendChild(r.txt);
+    box.appendChild(r.el); feedRows.set(id, r);
+    while (box.children.length > FEED_MAX) { const old = box.firstChild; for (const [k, v] of feedRows) if (v.el === old) { clearTimeout(v.t); feedRows.delete(k); } old.remove(); }
+  }
+  r.n += n; r.txt.textContent = BL[id].n + ' +' + r.n;
+  clearTimeout(r.t); r.t = setTimeout(() => { r.el.remove(); feedRows.delete(id); }, FEED_MS);
 }
 $('howPc').style.display = touchUI ? 'none' : '';
 $('howTouch').style.display = touchUI ? '' : 'none';
 $('jump').style.display = touchUI ? 'block' : 'none';
 
 let paused = true;
-const clockEl = $('clock');
+const clockEl = $('clockT'), clockIc = $('clockIc');
+// 時計のしるし：ドットの日と月（1ドット＝2px）
+const CLOCK_IC = {
+  day: '<svg viewBox="0 0 10 10" shape-rendering="crispEdges"><path d="M4 0h2v1h-2zM4 9h2v1h-2zM0 4h1v2h-1zM9 4h1v2h-1zM1 1h1v1h-1zM8 1h1v1h-1zM1 8h1v1h-1zM8 8h1v1h-1zM4 2h2v1h-2zM3 3h4v4h-4zM2 4h1v2h-1zM7 4h1v2h-1zM4 7h2v1h-2z"/></svg>',
+  night: '<svg viewBox="0 0 10 10" shape-rendering="crispEdges"><path d="M4 1h3v1h-3zM3 2h2v1h-2zM2 3h2v4h-2zM3 7h2v1h-2zM4 8h4v1h-4zM4 6h1v1h-1zM5 7h3v1h-3zM8 6h1v2h-1z"/></svg>',
+};
+const DAY_FROM = 6, DAY_TO = 18;
+let clockKind = '';
 function openSheet(id) { $(id).style.display = 'flex'; paused = true; digging = false; if (document.pointerLockElement) document.exitPointerLock(); }
 function closeSheet(id) { $(id).style.display = 'none'; paused = false; last = performance.now(); if (!touchUI) cv.requestPointerLock?.(); }
 $('start').onclick = () => { audioStart(); closeSheet('help'); };
@@ -967,9 +1002,9 @@ function touchEnd(e) {
 cv.addEventListener('touchend', touchEnd);
 cv.addEventListener('touchcancel', touchEnd);
 const jb = $('jump');
-jb.addEventListener('touchstart', e => { e.preventDefault(); jumpHeld = true; }, {passive: false});
-jb.addEventListener('touchend', () => { jumpHeld = false; });
-jb.addEventListener('touchcancel', () => { jumpHeld = false; });
+jb.addEventListener('touchstart', e => { e.preventDefault(); jumpHeld = true; jb.classList.add('down'); }, {passive: false});
+jb.addEventListener('touchend', () => { jumpHeld = false; jb.classList.remove('down'); });
+jb.addEventListener('touchcancel', () => { jumpHeld = false; jb.classList.remove('down'); });
 
 // ---- まわす ----
 function resize() {
@@ -1011,7 +1046,10 @@ function frame(now) {
   if (!paused) daySec += el;
   scene.fog.near = under ? 1 : 40; scene.fog.far = under ? 14 : 90;
   const h = applyDay(under, now);
-  clockEl.textContent = Math.floor(h) + ':' + String(Math.floor(h % 1 * 60)).padStart(2, '0');
+  const ct = Math.floor(h) + ':' + String(Math.floor(h % 1 * 6) * 10).padStart(2, '0');
+  if (clockEl.textContent !== ct) clockEl.textContent = ct;
+  const ck = h >= DAY_FROM && h < DAY_TO ? 'day' : 'night';
+  if (ck !== clockKind) { clockKind = ck; clockIc.innerHTML = CLOCK_IC[ck]; }
   if (saveT) { saveT += el; if (saveT > 2) save(); }
   // せいれいの色：ゲームと同じ光の数字（日なた・かげ・日の向き）
   camera.updateMatrixWorld();
@@ -1051,7 +1089,7 @@ async function boot() {
   spInit();
   resize();
   drawBar();
-  window.CRAFT = {get snd() { return Object.fromEntries(Object.entries(SBUF).map(([k, v]) => [k, v.filter(Boolean).length])); }, hourAt, setDay: v => { daySec = v; }, get, setBlock, pl, ray, chunks, world, look, get inv() { return inv; }, addItem, craft, RECIPES, dbg: {scene, sun, renderer, camera, hemi, post}, treeList, get fx() { return fx; }, fellTree, dig: v => { digging = v; }, sps, spRay, setView: (y, p) => { yaw = y; pitch = p; }, get spH() { return spH; }, spHop, digAt: (x, y, z) => { const got = get(x, y, z); setBlock(x, y, z, 0); addItem(BL[got].drop || got, 1); drawBar(); }};   // たしかめ用
+  window.CRAFT = {get snd() { return Object.fromEntries(Object.entries(SBUF).map(([k, v]) => [k, v.filter(Boolean).length])); }, hourAt, setDay: v => { daySec = v; }, get, setBlock, pl, ray, chunks, world, look, get inv() { return inv; }, addItem, pickup, craft, RECIPES, dbg: {scene, sun, renderer, camera, hemi, post}, treeList, get fx() { return fx; }, fellTree, dig: v => { digging = v; }, sps, spRay, setView: (y, p) => { yaw = y; pitch = p; }, get spH() { return spH; }, spHop, digAt: (x, y, z) => { const got = get(x, y, z); setBlock(x, y, z, 0); addItem(BL[got].drop || got, 1); drawBar(); }};   // たしかめ用
   requestAnimationFrame(frame);
 }
 boot().catch(showErr);
