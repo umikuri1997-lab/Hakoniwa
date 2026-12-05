@@ -1,6 +1,7 @@
 // はこにわクラフトの家具：形（はこにわぐらしの3Dの設計図。tools/craft/make_furn.py が craft/furn/<id>.json に書き出す）・置く・こわす・箱と材料置き場・せいれいへの依頼。
 // 家具は、せいれいの大きさ（1ブロック＝ゲームの1マス。持ち主がえらんだ）。数字は、はこにわぐらし（js/data.js の BL・js/boxes.js・js/proc.js）と同じ実数。
 import * as THREE from 'three';
+import {matcapify} from './gfx.js';
 
 // 家具：n 名前・sz 置くマス（よこ,おく）・mat 素材（wood＝丸太・stone＝石のブロック。ほかは素材の物）・min せいれいが作る時間（時計の分。ゲームの time÷1.5）
 //   deco 絵のある物（JSON でなく DECO の形）・flat ぶつからない・wall かべにかける（うしろのマスがブロック）
@@ -121,6 +122,7 @@ export function makeFurn(c) {
       {float k=mod(vK,10.);if(k>.5){vec3 a=abs(vN);float sc=k>1.5&&k<2.5?1.:.5;vec2 uv=a.x>a.y&&a.x>a.z?vP.zy:a.y>a.z?vP.xz:vP.xy;vec4 t=texture2D(uGrain,uv*sc);
        float g=k<1.5||k>4.5?t.r:k<2.5?t.g:k<3.5?t.b:t.a;diffuseColor.rgb*=1.+(g-.5)*${GRAINK.toFixed(2)};}}`);
   };
+  matcapify(mat);
   async function load() {
     await Promise.all(Object.keys(FURN).map(async id => {
       if (FURN[id].deco) { geos[id] = DECO[FURN[id].deco](id); geos[id].computeBoundingBox(); data[id] = {h: geos[id].boundingBox.max.y}; decoMat[id] = decoMaterial(id); return; }

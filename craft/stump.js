@@ -1,7 +1,9 @@
 // 切り株の木（お話の調べ）：切り株 → 芽 → 一枚の葉 → 若木 → 御神木。形は、かんたんな立体（ぶつからない）
 import * as THREE from 'three';
+import {matcapify} from './gfx.js';
 const bark = new THREE.MeshLambertMaterial({color: 0x7a5232}), ring = new THREE.MeshLambertMaterial({color: 0xd9b27c}), moss = new THREE.MeshLambertMaterial({color: 0x5f8a3e});
 const leaf = new THREE.MeshLambertMaterial({color: 0x6fbf4a}), leaf2 = new THREE.MeshLambertMaterial({color: 0x4f9b3a}), stone = new THREE.MeshLambertMaterial({color: 0x9a948a});
+for (const m of [bark, ring, moss, leaf, leaf2, stone]) matcapify(m);
 function add(g, geo, mat, x, y, z, sx = 1, sy = 1, sz = 1) { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.castShadow = true; m.receiveShadow = true; g.add(m); return m; }
 export function makeStump(scene, x, y, z) {
   const root = new THREE.Group(); root.position.set(x + 0.5, y, z + 0.5); scene.add(root);

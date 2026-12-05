@@ -76,7 +76,39 @@ def per_id(idn, seed, lo=0.0, hi=1.0):
     return lo + r[idn] * (hi - lo)
 
 
+# ノーマルマップ（<名前>_n.png）を作る面と、でこぼこの強さ。高さは、形のわかる絵（石だたみ・レンガ・板 など）は作るときの形（LASTH）から、ほかは絵の明るさから
+NRM = {'grass': 1.2, 'grass_side': 1.4, 'dirt': 1.8, 'granite': 2.2, 'cobble': 3.2, 'gravel': 2.6, 'path': 1.4, 'dry': 2.0, 'sand': 1.2, 'snow': 0.8,
+       'planks': 2.4, 'log': 2.8, 'logtop': 1.6, 'leaves': 2.0, 'brick': 3.0, 'stonefloor': 2.6, 'herrfloor': 2.2, 'carpet': 1.0,
+       'woodpath': 2.4, 'hwall': 2.2, 'logwall': 3.0, 'plaster': 0.9}
+LASTH = [None]
+
+
+def tblur(a, r):
+    """つなぎめをまたいで、ぼかす"""
+    im = Image.fromarray(np.clip(a * 255, 0, 255).astype(np.uint8), 'L')
+    big = Image.new('L', (N * 3, N * 3))
+    for j in range(3):
+        for i in range(3):
+            big.paste(im, (i * N, j * N))
+    return np.asarray(big.filter(ImageFilter.GaussianBlur(r)).crop((N, N, N * 2, N * 2)), np.float32) / 255
+
+
+def save_normal(h, name, k):
+    """高さ（0〜1）→ ノーマルマップ。絵の上が v の大きいほう（three.js の読み方）"""
+    h = tblur(h, 1.0)
+    dx = (np.roll(h, -1, 1) - np.roll(h, 1, 1)) * 0.5
+    dy = (np.roll(h, -1, 0) - np.roll(h, 1, 0)) * 0.5
+    n = np.dstack([-dx * k * 4, dy * k * 4, np.ones_like(h)])
+    n /= np.linalg.norm(n, axis=2, keepdims=True)
+    Image.fromarray(((n * 0.5 + 0.5) * 255).round().astype(np.uint8), 'RGB').save(os.path.join(OUT, name + '_n.png'))
+
+
 def save(rgb, name, alpha=None, blur=0.6):
+    hh, LASTH[0] = LASTH[0], None
+    if name in NRM:
+        if hh is None:
+            hh = norm(np.clip(rgb, 0, 255) @ np.array([0.3, 0.59, 0.11], np.float32))
+        save_normal(hh, name, NRM[name])
     a = np.clip(rgb, 0, 255).astype(np.uint8)
     im = Image.fromarray(a, 'RGB')
     if blur:   # つなぎめをまたいで、少しだけぼかす
@@ -136,6 +168,7 @@ def cells_rgb(n, seed, cols, gap=3.0, mortar=(96, 92, 88), grid=None, jit=0.8, b
     top = ss(gap, gap + bevel, e)                       # 石のふちは少し暗く、まん中は明るい
     c = c * (0.8 + 0.2 * top)[..., None]
     m = ss(gap - 1.2, gap, e)[..., None]
+    LASTH[0] = ss(gap - 1.2, gap + bevel, e) * (0.85 + 0.15 * tone)
     return np.array(mortar, np.float32) * (1 - m) + c * m
 
 
@@ -154,6 +187,7 @@ def planks_rgb(seed, cols, rows=8, dark=0.55):
     fx = (xx + off) % B
     end = 1 - ss(0.0, 1.6, np.minimum(fx, B - fx))
     hi = ss(h - 5, h - 2, h - fy) * 0 + (1 - ss(2.0, 5.0, fy)) * 0.08   # 板の上のふちの明るさ
+    LASTH[0] = (1 - np.maximum(seam, end)) * (0.8 + 0.2 * grain)
     return c * (1 - dark * np.maximum(seam, end) + hi)[..., None]
 
 
@@ -171,6 +205,7 @@ def grid_rgb(seed, cols, cw, chh, gap, mortar, shift=0.5):
     c = c * (0.86 + 0.14 * ss(gap, gap + 6, e))[..., None]
     m = ss(gap - 1.0, gap + 0.4, e)[..., None]
     mc = np.array(mortar, np.float32) * (0.94 + 0.1 * noise(32, seed + 3))[..., None]
+    LASTH[0] = ss(gap - 1.0, gap + 3.0, e) * (0.88 + 0.12 * norm(fbm(12, seed + 5, 3)))
     return mc * (1 - m) + c * m
 
 
@@ -226,6 +261,7 @@ save(top * (1 - rim) + bark * 0.9 * rim, 'logtop')
 d1, e, idn = voronoi(0, 17, 0.9, (9, 9))
 leaf = ramp(per_id(idn, 18) * 0.7 + 0.3 * ss(0, 12, e), [(46, 96, 40), (66, 124, 48), (88, 150, 58), (116, 176, 70)])
 hole = (per_id(idn, 19) < 0.24).astype(np.float32)
+LASTH[0] = ss(0, 10, e)
 save(leaf, 'leaves', alpha=1 - hole * ss(0.5, 2.0, e), blur=0.5)
 
 save(grid_rgb(20, [(160, 84, 60), (180, 98, 70), (196, 112, 80), (208, 128, 94)], 64, 32, 3.0, (214, 200, 180)), 'brick')
@@ -241,6 +277,7 @@ tone = np.random.RandomState(22).rand(16, 16, 4).astype(np.float32)[cy % 16, cx 
 e = np.minimum(np.minimum(u % 16, 16 - u % 16), np.minimum(v, cell - v))
 gr = norm(fbm(40, 23, 3, cy=4)); gr = np.where(horiz, gr, gr.T)
 herr = ramp(np.clip(tone * 0.7 + gr * 0.4, 0, 1), [(84, 44, 26), (106, 58, 34), (128, 74, 44), (146, 90, 56)])
+LASTH[0] = ss(0.3, 2.2, e) * (0.8 + 0.2 * gr)
 save(herr * (0.62 + 0.38 * ss(0.3, 2.2, e))[..., None], 'herrfloor')
 
 # じゅうたん：織り目と、ひし形のもよう
@@ -260,6 +297,7 @@ lr = np.floor(yy / 64).astype(int); fy = (yy % 64) / 64
 gl = norm(fbm(24, 33, 4, cy=3)); gl = np.take_along_axis(gl, ((xx + np.random.RandomState(34).randint(0, N, 8)[lr]) % N).astype(int), 1)
 round_ = np.sin(np.clip(fy, 0, 1) * np.pi)
 lg = ramp(np.clip(gl * 0.7 + 0.15, 0, 1), [(96, 70, 48), (120, 88, 60), (142, 106, 74), (160, 124, 90)]) * (0.55 + 0.5 * round_)[..., None]
+LASTH[0] = round_ * (0.85 + 0.15 * gl)
 save(lg, 'logwall')
 # しっくいの壁：あたたかい白。こてのあと
 pl = ramp(painted(norm(fbm(4, 35, 4)), 4, 0.5), [(222, 214, 198), (232, 225, 210), (240, 234, 220), (246, 241, 230)])
@@ -342,4 +380,6 @@ inner = fr > 32
 pic = np.where(inner[..., None], pic, frame)
 pic = np.where(((fr > 28) & (fr <= 32))[..., None], pic * 0.55, pic)
 save(pic, 'paint2', blur=0)
+# 水面のさざ波のノーマルマップ（2まいを、ちがう向きに流してかさねて使う）
+save_normal(norm(fbm(6, 71, 4)) * 0.6 + 0.4 * (1 - np.abs(norm(fbm(9, 72, 3)) * 2 - 1)), 'ripple', 3.0)
 print('ok', sorted(os.listdir(OUT)))
