@@ -9,12 +9,15 @@ export const EN = {
   basic: {n: 'コカゲ', hp: 100, hit: [8, 12], pw: 4, sp: 1.3, brk: 1.5, size: 1, h: 0.9},
   fast: {n: 'ハヤカゲ', hp: 50, hit: [6, 10], pw: 3, sp: 2.6, brk: 1, size: 0.75, h: 0.96},
   brute: {n: 'カタカゲ', hp: 100, hit: [14, 20], pw: 6, sp: 1.2, brk: 2, size: 1.3, h: 1.5},
+  // オオカゲ：hp 600・おなか 6/8（もとの hitF・hitN）・壁は2・パワー20。sp は もとの .84（コカゲ .8 → 1.3 と同じ割合）。形は、ボスのモデルがまだないので、カタカゲのモデルを大きく・色をこく
+  boss: {n: 'オオカゲ', hp: 600, hit: [6, 8], pw: 20, sp: 1.35, brk: 2, size: 2.2, h: 3.2, model: 'brute'},
 };
 // 形は、はこにわぐらしの3Dのコワイノ（tools/art/kowaino3d/models/kg_<名前>.glb をそのまま）。色は、絵に写すときの色（kowaino_paint.py の labcol・目）。
 // 色わけの名前（マテリアル）：cloth 布・under・red 裏地・face 顔・deco かざり・pom ぽんぽん・hand 手・sleeve そで
 const PAINT = {
   basic: {cloth: '#6f6487', under: '#2c2440', red: '#2c2440', face: '#241c33', deco: '#b9aab6', pom: '#c8bcc8', hand: '#241c33', sleeve: '#6f6487', eye: '#c2afae', ex: 0.085, ez: 0.52},
   fast: {cloth: '#5e5480', under: '#1f1a33', red: '#1f1a33', face: '#1f1a33', deco: '#5b7fae', pom: '#5b7fae', hand: '#8a84b4', sleeve: '#5e5480', eye: '#a9c4e0', ex: 0.085, ez: 0.52},
+  boss: {cloth: '#2a2438', under: '#120d1c', red: '#120d1c', face: '#0d0a14', deco: '#8a2a3a', pom: '#8a2a3a', hand: '#3a2f4a', sleeve: '#2a2438', eye: '#ff6a5a', ex: 0.085, ez: 0.52},
   brute: {cloth: '#4a4262', under: '#1b1628', red: '#1b1628', face: '#1b1628', deco: '#968a9e', pom: '#968a9e', hand: '#8c80a0', sleeve: '#4a4262', eye: '#c2afae', ex: 0.085, ez: 0.52},
 };
 const HIT_EVERY = 3;                     // せいれいをおそう間かく（秒。Claude）
@@ -46,7 +49,7 @@ export function makeNight(c) {
   async function load(base) {
     const L = new GLTFLoader();
     await Promise.all(Object.keys(EN).map(async type => {
-      const gl = await L.loadAsync(base + 'kg_' + type + '.glb'), P = PAINT[type], model = gl.scene, root = new THREE.Group(); root.add(model);   // root：モデルの外（目は、ここにつける）
+      const gl = await L.loadAsync(base + 'kg_' + (EN[type].model || type) + '.glb'), P = PAINT[type], model = gl.scene, root = new THREE.Group(); root.add(model);   // root：モデルの外（目は、ここにつける）
       // モデルに法線がないので、面ごとの光（flatShading）
       model.traverse(o => { if (o.isMesh) { o.material = new THREE.MeshLambertMaterial({color: new THREE.Color(P[o.material.name] || P.cloth), emissive: 0x0c0818, flatShading: true}); o.castShadow = true; o.receiveShadow = true; } });
       const box = new THREE.Box3().setFromObject(root), H0 = box.max.y, k = EN[type].h / H0;
@@ -119,6 +122,19 @@ export function makeNight(c) {
   }
 
   // ---- 来る：数と種類（もとの waveFor を、この世界の日と せいれいの数で） ----
+  // オオカゲの来る日：目標でおしえたあと3日め・たおせなければ3日ごと・たおしたあとは5日ごと（もとの bossNight）。せいれい4人・火のせいれい1人がそろっていること
+  function bossNight(d) {
+    if (st.bossWarn == null) return false;
+    const sps = c.sps();
+    if (sps.length < 4 || !sps.some(s => s.el === 'fire')) return false;
+    if ((st.bossKills || 0) < 1) return d - st.bossWarn >= 3 && (d - st.bossWarn - 3) % 3 === 0;
+    return d - st.ookDay >= 5 && (d - st.ookDay) % 5 === 0;
+  }
+  function bossDays() {
+    if (st.bossWarn == null) return 'オオカゲ：まだ';
+    const d = c.day(); let n = 0; for (; n < 40; n++) { const k = d + n; if ((st.bossKills || 0) < 1 ? k - st.bossWarn >= 3 && (k - st.bossWarn - 3) % 3 === 0 : k - st.ookDay >= 5 && (k - st.ookDay) % 5 === 0) break; }
+    return (st.bossKills || 0) >= 1 ? 'オオカゲを追いはらった' : n === 0 ? 'オオカゲ：今夜' : 'オオカゲ：あと' + n + '日';
+  }
   function makePlan(day) {
     const first = st.nights === 0, nsp = c.sps().length;
     let list = [];
@@ -129,8 +145,9 @@ export function makeNight(c) {
     }
     const span = (SPAWN_TO + 24 - SPAWN_FROM), gap = Math.min(35 / 60, list.length > 1 ? span / (list.length - 1) : 0);   // 来る間かく：もとの min(35, 220/(数-1)) 分
     plan = {day, list: list.map((type, i) => ({type, at: hourPhase(SPAWN_FROM) + i * Math.max(gap, 0.25), done: false}))};
+    if (bossNight(day)) { plan.list.unshift({type: 'boss', at: 5, done: false}); plan.list.sort((a, b) => a.at - b.at); list.push('boss'); c.toast('今夜は、オオカゲが来る！'); }
     st.nights++; hurt = 0; kills = 0;
-    if (list.length) c.toast(first ? 'コワイノが来る！ せいれいを まもろう' : 'コワイノが来る！ ' + list.length + 'ひき');
+    if (list.length && !list.includes('boss')) c.toast(first ? 'コワイノが来る！ せいれいを まもろう' : 'コワイノが来る！ ' + list.length + 'ひき');
   }
   function spawn(type) {
     const h = c.home();
@@ -195,7 +212,8 @@ export function makeNight(c) {
     const n = P[e.pi];
     if (n.brk.length && breakStep(e, n.brk, dt)) { bobEnemy(e, 0); return; }
     const tx = n.x + 0.5, tz = n.z + 0.5, d = Math.hypot(tx - e.x, tz - e.z);
-    let sp = e.T.sp * (c.wxRain() > 0.5 ? 0.9 : 1);
+    let sp = e.T.sp * (c.wxRain() > 0.5 ? 0.9 : 1) * (e.rageT > 0 ? 1.3 : 1);
+    if (e.rageT > 0) e.rageT -= dt;
     if (c.lit(e.x, e.y, e.z)) sp *= 0.8;   // あかりの中は 0.8 倍
     if (d < 0.15) { e.pi++; return; }
     const k = Math.min(d, sp * dt) / d;
@@ -211,11 +229,12 @@ export function makeNight(c) {
   }
   // せいれいをおそう
   function strike(e, s) {
-    const fire = s.el === 'fire', dmg = e.T.hit[fire ? 0 : 1];
+    const fire = s.el === 'fire', dmg = e.T.hit[fire ? 0 : 1] * (s.guardT > 0 ? 0.5 : 1);   // こもれびのまもり：受けるおなかのへり 0.5倍
     s.hun = Math.max(0, s.hun - dmg); hurt++;
     c.life.stop(s); c.life.react(s, 'talkshock', 0.9, {face: e, fm: 'shock'}); c.sfx('click', 0.5, 0.6);
     c.fx.dust(s.x, s.y + 0.4, s.z, 6, 1.2);
     e.hitFx2 = 1;
+    if (e.type === 'boss' && Math.random() < 0.25) s.hun = Math.min(s.hun, FAINT_HUN);   // オオカゲは 25% で たおす（もとの気絶）
     if (s.hun <= FAINT_HUN) { s.cd.faint = FAINT_SEC; c.life.stop(s); c.life.react(s, 'sleepcurl', FAINT_SEC, {fm: 'shut'}); c.life.say(s, 'きゅう……'); }
     else c.life.say(s, c.life.SAY.scared);
   }
@@ -226,8 +245,13 @@ export function makeNight(c) {
     e.hp -= dmg; if (stun) e.stun = Math.max(e.stun, stun);
     e.m.bar.visible = true; e.m.fill.scale.x = Math.max(0.001, e.hp / e.T.hp); e.m.fill.position.x = -(1 - e.m.fill.scale.x) / 2;
     c.fx.dust(e.x, e.y + 0.5, e.z, 5, 1);
+    if (e.type === 'boss' && !e.raged && e.hp > 0 && e.hp <= e.T.hp / 2) {   // 半分で ほえる：コカゲ2ひきをよんで、8.3秒 1.3倍の速さ
+      e.raged = true; e.rageT = 8.3; c.toast('オオカゲが ほえた！'); c.sfx('joyc', 0.8, 0.5); shake();
+      for (let k = 0; k < 2; k++) add('basic', e.x + (k ? 1.5 : -1.5), e.y, e.z + 1.5);
+    }
     if (e.hp <= 0) die(e);
   }
+  const shake = () => { if (c.shake) c.shake(0.5); };
   function die(e) {
     e.dead = true; scene.remove(e.m.g); enemies.splice(enemies.indexOf(e), 1);
     c.fx.sparkle(e.x, e.y + 0.6, e.z, 18, new THREE.Color(0.7, 0.5, 1)); c.sfx('joyc', 0.5, 0.8);
@@ -235,6 +259,7 @@ export function makeNight(c) {
     c.addPower(e.T.pw);
     for (const [id, n, p] of [[ID.LOG, 3, 0.2], [ID.STONE, 3, 0.2]]) if (Math.random() < p) c.fx.dropItem(id, n, e.x, e.y + 0.6, e.z);
     if (Math.random() < 0.001) c.dropRecipe(e.x, e.y + 0.6, e.z);   // コワイノのレシピ（5つのうち まだ おぼえていない物）：0.1%
+    if (e.type === 'boss') { st.bossKills = (st.bossKills || 0) + 1; st.ookDay = c.day(); for (const q of [...enemies]) if (q.type !== 'boss') hit(q, 9999, 0); c.fx.sparkle(e.x, e.y + 1.5, e.z, 50, new THREE.Color(1, 0.8, 0.5)); for (const [id, n] of [[ID.LOG, 6], [ID.STONE, 6]]) c.fx.dropItem(id, n, e.x, e.y + 0.8, e.z); }
     c.toast(e.T.n + 'を おいはらった！ パワー+' + e.T.pw);
   }
   // 守り神の光：(x,z) にまわり
@@ -283,6 +308,18 @@ export function makeNight(c) {
       for (const o of c.furn.list) if (FURN_TRAP(o)) { if (o.x === Math.floor(e.x) && o.z === Math.floor(e.z) && Math.abs(o.y - e.y) < 1.5) { const k = e.trapCd = (e.trapCd || 0) - dt; if (k <= 0) { e.trapCd = TRAP.every; hit(e, TRAP.dmg, 0); c.sfx('twood', 0.4, 1.4); } } }
     }
     if (enemies.length) alarm();
+    for (const s of c.sps()) if (s.guardT > 0) s.guardT -= dt;
+    // こもれびのまもり：フタバが、前に出ている火のせいれいを 葉っぱで守る（75分＝62秒に1回）
+    guardCd -= dt;
+    if (st.guard && guardCd <= 0 && enemies.length) {
+      const f = c.sps().find(s => s.el === 'wood' && !(s.cd.faint > 0)), fi = c.sps().find(s => s.el === 'fire' && !(s.cd.faint > 0));
+      if (f && fi && Math.hypot(f.x - fi.x, f.z - fi.z) < 12 && nearest(fi, 4)) {
+        guardCd = 62; fi.guardT = 33; st.guardUsed = true;
+        c.life.stop(f); c.life.react(f, 'raise', 1.6, {face: fi, say: 'こもれびの まもり！'}); c.fx.leaves(fi.x, fi.y + 1.2, fi.z, 0.7, 16, true); c.fx.sparkle(fi.x, fi.y + 0.8, fi.z, 12, new THREE.Color(0.6, 1, 0.5)); c.sfx('tgrass', 0.6, 1.2);
+      }
+    }
+    // オオカゲがフタバの近くに来たら、はじめの1回だけ、フタバが話す
+    if (!st.e08) { const bo = enemies.find(q => q.type === 'boss'), f = c.sps().find(s => s.el === 'wood'); if (bo && f && Math.hypot(bo.x - f.x, bo.z - f.z) < 14 && c.talk) { st.e08 = 1; c.talk(); } }
     for (const q of arrows) {
       q.t += dt / 0.25; const k = Math.min(1, q.t); if (q.e && !q.e.dead) q.p1.set(q.e.x, q.e.y + 0.5, q.e.z);
       q.a.position.lerpVectors(q.p0, q.p1, k); q.a.lookAt(q.p1); q.a.rotateX(Math.PI / 2);
@@ -292,7 +329,7 @@ export function makeNight(c) {
     for (const r of rings) { r.t += dt / 0.6; const k = Math.min(1, r.t); r.ring.scale.setScalar(r.R * (0.3 + 0.7 * k)); r.ring.material.opacity = 0.9 * (1 - k); r.beam.material.opacity = 0.55 * (1 - k); if (r.t >= 1) { scene.remove(r.ring, r.beam); r.done = true; } }
     for (let i = rings.length - 1; i >= 0; i--) if (rings[i].done) rings.splice(i, 1);
   }
-  let alarmT = 0;
+  let alarmT = 0, guardCd = 0;
   // せいれいに知らせる：近くに来たら、ねている子も起こす
   function alarm() {
     if ((alarmT -= 1 / 30) > 0) return; alarmT = 0.5;
@@ -314,5 +351,5 @@ export function makeNight(c) {
     else c.toast('朝になった。コワイノは、きえていった');
     for (const s of c.sps()) { if ((s.cd.faint || 0) > 0) { s.cd.faint = 0; if (s.react) s.react = null; } if (s.hun < 30) s.hun = 30; }
   }
-  return {load, enemies, step, nearest, hit, shoot, active, light, add, makePlan, get plan() { return plan; }, brkHp, isNight, get hurt() { return hurt; }};
+  return {load, bossDays, enemies, step, nearest, hit, shoot, active, light, add, makePlan, get plan() { return plan; }, brkHp, isNight, get hurt() { return hurt; }};
 }

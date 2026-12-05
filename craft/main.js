@@ -10,7 +10,7 @@ import {OTAKI, LEARN, KWR, GEAR, WELCOME, FIRST, gearAt} from './power.js';
 import {makeRain} from './rain.js';
 import {makeStump} from './stump.js';
 import {makeNight, LIGHT} from './night.js';
-import {GOALS, PROLOGUE, DREAM, INTRO, REST, GOD, plain} from './story.js';
+import {GOALS, PROLOGUE, DREAM, INTRO, REST, GOD, E08, plain} from './story.js';
 import {makeFurn, FURN, LOOM, ORDERMAX, FURNCAT} from './furn.js';
 import {Spirits} from '../js/3d/spirits.js';
 import {U} from '../js/3d/mats.js';
@@ -241,7 +241,7 @@ function plantTrunks() {
 let pw = {pt: 0, rem: {}, know: {}, gear: {dig: 0, bag: 0, walk: 0, light: 0}, els: [FIRST[0]]};
 const known = k => !(k in LEARN) && !KWR.has(k) || !!pw.know[k];   // 作れるか（おぼえた物・はじめから作れる物）
 // お話（story.js）：i 目標の番号・ph 'new' はじまり前／'talk' 依頼を話す前／'go' 目標をめざす／'rest' つづきはこれから・tot ためたパワーのごうけい
-let st = {i: 0, ph: 'new', tot: 0, nights: 0, kills: 0, enemy: false};
+let st = {i: 0, ph: 'new', tot: 0, nights: 0, kills: 0, enemy: false, bossWarn: null, bossKills: 0, ookDay: null, kills0: 0, guard: false, guardUsed: false, ch: {}, kg: null};
 let seed = 1, edits = {}, saveT = 0, furnSave = null;
 let smeta = {};                          // 形のブロックの向き・ひらき：マスの番号 → 下2ビット＝向き・4＝ひらいている・8＝ドアの上
 function load() {
@@ -1474,6 +1474,7 @@ const GCTX = {
   wallN: () => edCount([HWALL, LOGWALL, PLASTER, YOZORA]), pathN: () => edCount([PATH]), fenceN: () => edCount([FENCE, GATE]),
   bedRoofed: () => furn.list.some(o => (o.id === 'bed' || o.id === 'yorubed') && roofOver(o)),
   bellfN: () => { let n = 0; for (const k of planted.values()) if (k === 'bellf') n++; return n; },
+  killsSince: () => (st.kills || 0) - (st.kills0 || 0), bossKills: () => st.bossKills || 0, bossDays: () => night.bossDays(), guardUsed: () => !!st.guardUsed, kageDone: () => !!(st.kg && st.kg.done),
   has: el => sps.some(s => s.el === el), haveN: k => haveN(MATID[k]),
 };
 // もらう物：名前 → もちものの番号
@@ -1485,8 +1486,14 @@ function giveAll(o, msg) {
 }
 const NAMEC = {[GOD]: '#ffd257', 'フタバ': '#9be38a', 'ノドカ': '#e0b384', 'ホノ': '#ff9a7d', 'アオ': '#86c8ff', 'フウ': '#c9a8ff'};
 let talkOn = false, talkL = null, talkI = 0, talkEnd0 = null, talkChars = 0, talkTy = 0, talkSkip = false, stWait = 0, stChk = 0, stBegun = false;
-const talkLine = () => plain(talkL[talkI][1]);
+const talkLine = () => talkL[talkI][0] && talkL[talkI][0].choice ? '' : plain(talkL[talkI][1]);
+// えらぶ行（[{choice, opts: [{t, v, lines}]}, '']）：ボタンを2つ出して、えらんだ答えを st.ch にとっておき、その答えの行をつづける
+function talkChoice(c0) {
+  const box = $('talkOpts'); box.innerHTML = ''; box.style.display = 'flex'; $('talkWho').textContent = ''; $('talkTxt').textContent = '';
+  for (const o of c0.opts) { const b = el('button', 'pri'); b.textContent = o.t; b.onclick = e => { e.stopPropagation(); box.style.display = 'none'; st.ch[c0.choice] = o.v; saveT = saveT || 1; talkL.splice(talkI + 1, 0, ...o.lines); if (++talkI >= talkL.length) talkEnd(false); else talkDraw(); }; box.appendChild(b); }
+}
 function talkDraw() {
+  if (talkL[talkI][0] && talkL[talkI][0].choice) { clearInterval(talkTy); $('talk').classList.remove('done'); talkChoice(talkL[talkI][0]); return; }
   const [who, txt] = talkL[talkI];
   const w = $('talkWho'); w.textContent = who; w.style.color = NAMEC[who] || '#fff'; w.style.display = who === '？？？' ? 'none' : '';
   $('talkSkip').style.display = talkSkip ? '' : 'none';
@@ -1497,13 +1504,13 @@ function talkDraw() {
 }
 // lines を話す。おわったら cb。skip：とばせる場面
 function talkStart(lines, cb, skip) {
-  talkL = lines; talkI = 0; talkEnd0 = cb || null; talkSkip = !!skip; talkOn = true;
+  talkL = lines.slice(); talkI = 0; talkEnd0 = cb || null; talkSkip = !!skip; talkOn = true;
   $('talk').style.display = 'block'; paused = true; digging = false;
   if (document.pointerLockElement) document.exitPointerLock();
   talkDraw();
 }
 function talkNext(force) {
-  if (!talkOn) return;
+  if (!talkOn || $('talkOpts').style.display === 'flex') return;
   if (!force && $('talkTxt').textContent.length < talkLine().length) { clearInterval(talkTy); $('talkTxt').textContent = talkLine(); $('talk').classList.add('done'); return; }
   if (++talkI >= talkL.length) { talkEnd(false); return; }
   talkDraw();
@@ -1541,16 +1548,56 @@ function fieldHint(g) {
   if (miss) return 'せいれいが そろうのを待とう';
   return stumpD() > STUMPNEAR ? '切り株に近づこう（' + dirTxt(stump.x - pl.x, stump.z - pl.z) + '）' : '';
 }
+function kageHint() {
+  const k = st.kg; if (!k) return '';
+  if (!k.mark) return 'あしたの朝、あとが見つかる';
+  if (!k.look) return '島の南のはしにある大きなあとへ行こう（' + dirTxt(k.mark[0] + 0.5 - pl.x, k.mark[2] + 0.5 - pl.z) + '）';
+  return '18時になると、フタバが話しはじめる';
+}
 function fieldTry(g) {
   if (!stumpHas(g.field.prep) || stumpD() > STUMPNEAR || g.field.need.some(e => !GCTX.has(e))) return;
   st.fd = st.fd || {};
   talkStart(g.field.lines, () => { st.fd[g.id] = 1; stumpGrow(); playU('wdone', 0.6, 1.3); if (stump) fx.sparkle(stump.x, stump.y + 1, stump.z, 28); goalDraw(); });
 }
+// 目標をうけたとき：オオカゲの日をかぞえはじめる・こもれびのまもりをおぼえる・大きなかげのあとの日をかぞえる
+function goalStart(g) {
+  if (g.boss) { st.bossWarn = dayNo(); st.kills0 = st.kills || 0; }
+  if (g.learn === 'guard') { st.guard = true; toast('フタバが「こもれびのまもり」をおぼえた'); }
+  if (g.kage) st.kg = {day: dayNo(), mark: null, look: false, taleDay: null, taleLate: false, done: false};
+}
+// 大きなかげのあと：話を聞いたつぎの日から、島の南に出る。近づいて調べ、そのあとの18時に、フタバの話
+let kageMesh = null;
+function kagePlace() {
+  const k = st.kg; if (k.mark) return;
+  for (let r = 22; r < 40; r++) for (let n = 0; n < 24; n++) {
+    const a = Math.PI / 2 + (n % 2 ? 1 : -1) * Math.ceil(n / 2) * 0.12, x = Math.floor(home.x + Math.cos(a) * r), z = Math.floor(home.z + Math.sin(a) * r);
+    if (!inW(x - 2, 0, z - 2) || !inW(x + 2, 0, z + 2)) continue;
+    const y = topY(x, z); if (y < SEA + 1) continue;
+    let ok = true; for (let X = x - 1; X <= x + 1 && ok; X++) for (let Z = z - 1; Z <= z + 1 && ok; Z++) { const t = topY(X, Z), id = get(X, t, Z); if (t !== y || (id !== GRASS && id !== DIRT)) ok = false; if (get(X, t + 1, Z) === TRUNK || furn.furnAt(X, t + 1, Z)) ok = false; }
+    if (ok) { k.mark = [x, y + 1, z]; kageShow(); saveT = saveT || 1; return; }
+  }
+  k.mark = [Math.floor(home.x), topY(Math.floor(home.x), Math.floor(home.z) + 24) + 1, Math.floor(home.z) + 24]; kageShow();
+}
+function kageShow() {
+  if (kageMesh || !st.kg || !st.kg.mark) return;
+  const [x, y, z] = st.kg.mark, g = new THREE.Group(), m = new THREE.MeshBasicMaterial({color: 0x120c1c, transparent: true, opacity: 0.72, depthWrite: false});
+  const oval = new THREE.Mesh(new THREE.CircleGeometry(1.5, 28), m); oval.rotation.x = -Math.PI / 2; oval.scale.set(1, 1.5, 1); g.add(oval);
+  for (let i = 0; i < 3; i++) { const t = new THREE.Mesh(new THREE.CircleGeometry(0.28, 12), m); t.rotation.x = -Math.PI / 2; t.position.set((i - 1) * 0.7, 0.01, -1.9); t.scale.y = 1.8; g.add(t); }
+  g.position.set(x + 0.5, y + 0.06, z + 0.5); scene.add(g); kageMesh = g;
+}
+function kageStep() {
+  const k = st.kg; if (!k || k.done) return;
+  if (!k.mark && dayNo() > k.day) kagePlace();
+  if (k.mark) kageShow();
+  if (k.mark && !k.look && Math.hypot(k.mark[0] + 0.5 - pl.x, k.mark[2] + 0.5 - pl.z) < 3.2) { k.look = true; k.taleDay = dayNo(); k.taleLate = hourAt(daySec) >= 18; toast('大きな、つめたいあと……'); saveT = saveT || 1; }
+  const h = hourAt(daySec);
+  if (k.look && (dayNo() > k.taleDay || k.taleLate === false) && h >= 18 && h < 20) { k.done = true; saveT = saveT || 1; }
+}
 function goalDraw() {
   const g = GOALS[st.i], r = !g;
   $('goal').style.display = st.ph === 'new' ? 'none' : 'block';
   $('goalT').textContent = r ? REST.text : g.text;
-  $('goalH').textContent = r ? REST.how : g.field ? fieldHint(g) : (g.prog ? g.prog(GCTX) + '　' : '') + g.how;
+  $('goalH').textContent = r ? REST.how : g.kage ? kageHint() : g.field ? fieldHint(g) : (g.prog ? g.prog(GCTX) + '　' : '') + g.how;
 }
 function storyStep(dt) {
   if (nostory || talkOn || st.ph === 'new' || !stBegun) return;
@@ -1559,18 +1606,19 @@ function storyStep(dt) {
   if (!g) { if (st.ph !== 'rest') { st.ph = 'rest'; goalDraw(); } return; }
   if (st.ph === 'talk') {
     goalDraw();
-    if (g.talk) talkStart(g.talk, () => { giveAll(g.give); st.ph = 'go'; goalDraw(); });
-    else { giveAll(g.give); st.ph = 'go'; }
+    const go = () => { giveAll(g.give); st.ph = 'go'; goalStart(g); goalDraw(); };
+    if (g.talk) talkStart(g.talk, go); else go();
     return;
   }
   stChk -= dt;
   if (stChk > 0) return;
   stChk = 0.5;
-  if (g.prog || g.field) goalDraw();
+  if (g.kage) kageStep();
+  if (g.prog || g.field || g.kage) goalDraw();
   if (g.field && !(st.fd && st.fd[g.id])) fieldTry(g);
   if (g.field ? !!(st.fd && st.fd[g.id]) : g.check(GCTX)) {
     playU('wdone', 0.6, 1.3);
-    talkStart(g.story, () => { if (g.pay) for (const k in g.pay) takeN(MATID[k], g.pay[k]); giveAll(g.give2, g.msg2); if (g.enemy) { st.enemy = true; lightBtnShow(); } st.i++; st.ph = 'talk'; goalDraw(); });
+    talkStart(typeof g.story === 'function' ? g.story({choice: st.ch.futabaBrave}) : g.story, () => { if (g.pay) for (const k in g.pay) takeN(MATID[k], g.pay[k]); giveAll(g.give2, g.msg2); if (g.kage && kageMesh) { scene.remove(kageMesh); kageMesh = null; } if (g.enemy) { st.enemy = true; lightBtnShow(); } st.i++; st.ph = 'talk'; goalDraw(); });
   }
 }
 // ---- 守り神の光：ねらった所（コワイノか地面）に光を落とす。パワー1・つぎまで 10秒（強化でみじかく） ----
@@ -1836,7 +1884,7 @@ async function boot() {
   sps = life.sps; SP_R = life.SP_R;
   night = makeNight({scene, get, solid, inW, W, H, BL, state: st, camera,
     ID: {WATER, STONE, LOG, HWALL, LOGWALL, PLASTER, YOZORA, FENCE, GATE, DOOR, YDOOR, PANE},
-    home: () => home, hour: () => hourAt(daySec), day: dayNo, sps: () => sps, life, fx, sfx: playU, toast, addPower, setBlock, topY, furn, wxRain: () => wx.rain,
+    home: () => home, shake: t => { shake = t; }, talk: () => talkStart(E08), hour: () => hourAt(daySec), day: dayNo, sps: () => sps, life, fx, sfx: playU, toast, addPower, setBlock, topY, furn, wxRain: () => wx.rain,
     lit: (x, y, z) => furn.list.some(o => FURN[o.id].light && Math.hypot(o.x + 0.5 - x, o.z + 0.5 - z) < 5),
     dropRecipe: (x, y, z) => { const L = [...KWR].filter(k => !pw.know[k]); if (!L.length) return; const k = L[Math.floor(Math.random() * L.length)]; pw.know[k] = true; saveT = saveT || 1; fx.sparkle(x, y, z, 14); toast('コワイノのレシピを おぼえた：' + FURN[k].n); }});
   await night.load('./kw/');

@@ -50,6 +50,13 @@ const MIME={'.html':'text/html','.js':'text/javascript','.json':'application/jso
      for(let X=cx-2;X<=cx+2;X++)for(let Z=cz-2;Z<=cz+2;Z++)if(Math.abs(X-cx)===2||Math.abs(Z-cz)===2)for(const Y of [gy,gy+1])C.setBlock(X,Y,Z,20);
      put(w,0,0);const ring=()=>{let n=0;for(let X=cx-2;X<=cx+2;X++)for(let Z=cz-2;Z<=cz+2;Z++)for(const Y of [gy,gy+1])if(C.get(X,Y,Z)===20)n++;return n};
      out.ring0=ring();const ew=N.add('basic',cx+0.5-6,gy,cz+0.5);ew.tgt=w;C.run(80);out.ring1=ring();out.nearW=Math.hypot(ew.x-w.x,ew.z-w.z)<2.2;kill();}
+    // オオカゲ：4人・火のせいれいがいる夜に、3日めに来る。半分でほえる（コカゲ2ひき）。追いはらうと bossKills
+    {const st=C.story.st;st.bossWarn=C.hourAt?0:0;const d=Math.floor(C.daySec/1200);st.bossWarn=d-3;N.makePlan(d);out.boss=[N.plan.list.some(q=>q.type==='boss'),N.plan.list.find(q=>q.type==='boss').at];
+     const bo=N.add('boss',C.pl.x+6,gy,C.pl.z);bo.stun=99;const n0=N.enemies.length;N.hit(bo,300,0);out.rage=[bo.raged,N.enemies.length-n0,bo.T.hp];
+     kill();out.bk=[st.bossKills,st.ookDay!=null];}
+    // こもれびのまもり：フタバが、ねらわれている火のせいれいを守る（おなかのへり 0.5倍）
+    {const st=C.story.st;st.guard=true;put(fi,-3,3);put(wo,-4,3);const eg=N.add('basic',fi.x+0.5+1,gy,fi.z);eg.stun=99;C.run(1.2);out.guard2=[fi.guardT>0,st.guardUsed];
+     fi.hun=80;eg.stun=0;eg.hitCd=0;eg.tgt=fi;C.run(0.2);out.gd=[80-fi.hun<=4.2];kill();}
     // 朝：消える・ごほうび
     const pt0=C.pw.pt;N.add('basic',C.pl.x+9,C.pl.y,C.pl.z);C.setDay(1220);C.run(2);out.morning=[N.enemies.length,C.sps.every(s=>!(s.cd.faint>0))];
     C.save();out.saved=JSON.parse(localStorage.getItem('hkcraft2')).story.nights;
@@ -58,6 +65,6 @@ const MIME={'.html':'text/html','.js':'text/javascript','.json':'application/jso
   assert.equal(r.btn,'block');assert.deepEqual(r.plan,[1,'basic',1]);assert.equal(r.came,1);assert.equal(r.type,'basic');assert.deepEqual(r.walk,[r.walk[0],true]);
   assert.equal(r.act[0],'flee');assert.equal(r.act[1],'fight');assert.equal(r.fight[1],true);
   assert.deepEqual(r.light.slice(0,1),[4]);assert.ok(r.light[1]<=90);assert.equal(r.light[2],true);assert.equal(r.light[3],10);assert.deepEqual(r.cd,[4]);
-  assert.equal(r.trap,95);assert.equal(r.guard[0],1);assert.equal(r.guard[1],true);assert.deepEqual(r.hit,[true,true,true]);assert.ok(r.ring1<r.ring0);assert.equal(r.nearW,true);assert.deepEqual(r.morning,[0,true]);assert.equal(r.saved,1);
+  assert.equal(r.trap,95);assert.equal(r.guard[0],1);assert.equal(r.guard[1],true);assert.deepEqual(r.hit,[true,true,true]);assert.deepEqual(r.boss,[true,5]);assert.deepEqual(r.rage,[true,2,600]);assert.deepEqual(r.bk,[1,true]);assert.deepEqual(r.guard2,[true,true]);assert.deepEqual(r.gd,[true]);assert.ok(r.ring1<r.ring0);assert.equal(r.nearW,true);assert.deepEqual(r.morning,[0,true]);assert.equal(r.saved,2);
   assert.deepEqual(errs,[]);await b.close();console.log('hkcraft night: waves, walking, fleeing, fighting, light, trap, watch, morning');
 })().catch(e=>{console.error(e);process.exit(1)});
