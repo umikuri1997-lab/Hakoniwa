@@ -4,25 +4,25 @@ import * as THREE from 'three';
 
 // 家具：n 名前・sz 置くマス（よこ,おく）・mat 素材（wood＝丸太・stone＝石のブロック。ほかは素材の物）・min せいれいが作る時間（時計の分。ゲームの time÷1.5）
 //   deco 絵のある物（JSON でなく DECO の形）・flat ぶつからない・wall かべにかける（うしろのマスがブロック）
-//   cat 一覧の分け方（FURNCAT）・box 箱のわくの数・ui タップしたときの画面・sit/sleep せいれいの使い方（あとのPR）・fixed こわせない・hand 作業台なしで作れる
+//   cat 一覧の分け方（FURNCAT）・box 箱のわくの数・ui タップしたときの画面・sit すわる高さ（ブロック。2×1 のベンチは2人）・sleep ねる高さ（せいれいが使う）・fixed こわせない・hand 作業台なしで作れる
 export const FURN = {
   wbench: {n: '作業台', cat: 'other', mat: {wood: 8, stone: 2}, min: 53, ui: 'bench', hand: true},
   crate: {n: '木箱', cat: 'other', mat: {wood: 8}, min: 53, box: 10, ui: 'box'},
   taru: {n: 'たる', cat: 'other', mat: {wood: 8}, min: 53, box: 7, ui: 'box'},
   loom: {n: 'はたおり機', cat: 'other', mat: {wood: 6}, min: 53, ui: 'loom'},
-  bed: {n: 'ベッド', cat: 'living', mat: {wood: 6, nuno: 1}, min: 133},
-  chair: {n: 'いす', cat: 'living', mat: {wood: 3}, min: 40},
+  bed: {n: 'ベッド', cat: 'living', mat: {wood: 6, nuno: 1}, min: 133, sleep: 0.4},
+  chair: {n: 'いす', cat: 'living', mat: {wood: 3}, min: 40, sit: 0.45},
   table: {n: '食卓', cat: 'living', mat: {wood: 8}, min: 60},
-  stool: {n: '木のスツール', cat: 'living', mat: {wood: 1, eda: 2}, min: 40},
-  bench: {n: 'ベンチ', cat: 'living', sz: [2, 1], mat: {wood: 5}, min: 67},
+  stool: {n: '木のスツール', cat: 'living', mat: {wood: 1, eda: 2}, min: 40, sit: 0.46},
+  bench: {n: 'ベンチ', cat: 'living', sz: [2, 1], mat: {wood: 5}, min: 67, sit: 0.39},
   campfire: {n: 'たき火', cat: 'env', mat: {wood: 3, eda: 8, stone: 8}, min: 107, light: {c: 0xffa040, i: 2.2, d: 7, y: 0.5}},
   torch: {n: 'たいまつ', cat: 'env', mat: {eda: 3}, min: 67, light: {c: 0xffb050, i: 1.4, d: 5, y: 0.75}},
   // 暮らしの家具（はこにわぐらしの表と同じ素材の数・作る時間は time÷1.5）。cat：living くらし・cook 料理・other しまう・env まわり・toy 遊び
-  pouf: {n: 'まるクッション', cat: 'living', mat: {wood: 1, nuno: 2}, min: 40},
-  achair: {n: 'ひじかけいす', cat: 'living', mat: {wood: 8}, min: 67},
+  pouf: {n: 'まるクッション', cat: 'living', mat: {wood: 1, nuno: 2}, min: 40, sit: 0.15},
+  achair: {n: 'ひじかけいす', cat: 'living', mat: {wood: 8}, min: 67, sit: 0.36},
   ltable: {n: 'ローテーブル', cat: 'living', mat: {wood: 6}, min: 67},
   dtable: {n: '大きな食卓', cat: 'living', sz: [2, 2], mat: {wood: 16}, min: 100},
-  yorubed: {n: 'よぞらのベッド', cat: 'living', mat: {wood: 8}, min: 133},
+  yorubed: {n: 'よぞらのベッド', cat: 'living', mat: {wood: 8}, min: 133, sleep: 0.4},
   monstera: {n: 'かんようしょくぶつ', cat: 'living', mat: {shina: 5, stone: 3}, min: 53},
   tub: {n: '水おけ', cat: 'cook', mat: {wood: 3}, min: 53},
   cooktable: {n: '調理台', cat: 'cook', mat: {wood: 4}, min: 53},
@@ -204,6 +204,8 @@ export function makeFurn(c) {
     c.save(); return got;
   }
   const yard = () => list.find(o => o.id === 'matyard');
+  // たき火・たいまつのあかり：ゆらゆら
+  function flicker(t) { for (const o of list) if (o.light) { const L = FURN[o.id].light; o.light.intensity = L.i * (1 + 0.1 * Math.sin(t * 9 + o.x * 3.1) + 0.06 * Math.sin(t * 23 + o.z * 5.3)); } }
   // いちばん近い、しまえる所（せいれいが運ぶ先）。入らない箱はのぞく
   function storeNear(p, it) {
     let best = null, bd = 1e9;
@@ -282,6 +284,6 @@ export function makeFurn(c) {
     }
     return g;
   }
-  return {load, add, remove, furnAt, blockAt, canPut, cellsOf, height, list, stores, stTotal, stPut, stTake, storeNear, boxPut, boxTake, boxHas, room, yard,
+  return {flicker, load, add, remove, furnAt, blockAt, info: id => FURN[id], canPut, cellsOf, height, list, stores, stTotal, stPut, stTake, storeNear, boxPut, boxTake, boxHas, room, yard,
     orders, ordersAt, orderFor, cancel, needMin, dump, restore, iconOf, itemModel, szOf, FURNTIME, BOXSTACK};
 }

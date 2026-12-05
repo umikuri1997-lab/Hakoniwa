@@ -1447,6 +1447,7 @@ function frame(now) {
   if (!paused) {
     acc += el;
     while (acc >= DT) { step(DT); life.step(DT); acc -= DT; }
+    furn.flicker(now / 1000);
   }
   // 目：歩くとゆれる・着地でしずむ・こわしたときにゆれる
   const moving = Math.min(1, Math.hypot(pl.vx, pl.vz) / WALK) * (pl.ground ? 1 : 0);

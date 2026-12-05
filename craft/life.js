@@ -60,6 +60,7 @@ const CRAFTP = 0.8;                      // 昼のひまなとき、作業台の
 const STORESEC = 0.8;                    // とった物を箱・材料置き場にしまうのにかかる秒
 const WEEDMAT = {weed0g: 'shina', weed0k: 'kasa', weedc: 'funba'};   // かった雑草 → 素材（草むら tuft は、なにもない）         // 昼のひまなとき：はたらく・おしゃべり（のこりは、お散歩）
 // あそび・話す
+const SITP = 0.12, SITSEC = 14;          // ひまなとき、いすにすわる割合・すわっている秒
 const QUIRKSEC = 8, CHASESEC = 14, DANCESEC = 10, TALKSEC = 12, NAPSEC = 25, EATSEC = 5, SHELTERSEC = 20, RAINJOYSEC = 10;
 const TALKTURN = 2.6;                    // おしゃべりで、話す番がかわる秒
 const WAVECD = 60;                       // すれちがいに手をふったあと、つぎにふるまでの秒
@@ -76,6 +77,7 @@ const SAY = {
   hungry: ['おなか、すいたなあ', 'ベリー、ないかな'],
   sleepy: ['ふわぁ…ねむい', 'ちょっと、やすみたい'],
   sleep: ['すぅ…', 'むにゃ…'],
+  sit: ['ふぅ', 'ひとやすみ', 'いい いすだね'],
   rain: ['雨だね', 'しっとりしてきた'],
   chop: ['この木、もらうね', 'たおれるよー'],
   mow: ['草かり中だよ', 'すっきりさせるね'],
@@ -100,6 +102,7 @@ export function makeLife(c) {
   const {get, solid, inW, W} = c, ID = c.ID, stand = c.stand || solid;   // stand：足もとにできる物
   const sps = [];
   const cnt = {d: -1, chop: 0, mow: 0, mine: 0};   // その日に、みんなでした仕事の数
+  const FRONT = [[0, 1], [1, 0], [0, -1], [-1, 0]];   // 向き r の正面のとなり（南・東・北・西）
   const busy = new Set();                // ほかのせいれいがねらっている物（木の番号・マス）
   const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
   const nearHome = (x, z, r) => { const h = c.home(); return Math.hypot(x + 0.5 - h.x, z + 0.5 - h.z) <= r; };
@@ -219,14 +222,53 @@ export function makeLife(c) {
     },
     do: (s, a) => a.t >= a.dur, mo: (s, a) => a.mo,
   };
-  // ねる：はじめの場所のまわりの輪の、自分の所で、丸くなって
+  // ---- 家具の使い方：ベッドでねる・いす・ベンチ・スツール・クッションにすわる ----
+  // 使える席：{o（家具）, x,y,z（すわる・ねる所）, fx,fz（のる前・おりたあとに立つ、正面のマス）, key}。kind：'sit'・'sleep'
+  function seats(kind) {
+    const out = [];
+    for (const o of c.furn.list) {
+      const top = c.furn.info(o.id)[kind]; if (top == null) continue;
+      const [dx, dz] = FRONT[o.r];
+      o.cells.forEach(([cx, cy, cz]) => out.push({o, x: cx + 0.5, y: cy + top, z: cz + 0.5, fx: cx + dx, fz: cz + dz, key: 'f' + cx + ',' + cy + ',' + cz}));
+    }
+    return out;
+  }
+  // いちばん近い、あいている席へ行く道（なければ null）。a.seat・a.lock をきめる
+  function goSeat(s, a, kind, r) {
+    const L = seats(kind).filter(q => !busy.has(q.key) && nearHome(q.x, q.z, r)).sort((p, q) => dist(p, s) - dist(q, s));
+    for (const q of L.slice(0, 3)) { const p = pathTo(s, q.fx, q.fz); if (p) { a.seat = q; a.lock = q.key; return p; } }
+    return null;
+  }
+  const perch = (s, q) => { s.perch = {x: q.x, y: q.y, z: q.z}; s.vy = 0; s.yaw = Math.atan2(FRONT[q.o.r][0], FRONT[q.o.r][1]); };
+  function unperch(s, q) {
+    if (!s.perch) return;
+    s.perch = null; s.x = q.fx + 0.5; s.z = q.fz + 0.5;
+    const y = standAt(q.fx, q.fz, q.o.y); s.y = y >= 0 ? y : q.o.y; s.vy = 0;
+  }
+  // ねる：ベッドがあれば、ベッドで。なければ、はじめの場所のまわりの輪の、自分の所で、丸くなって
   ACT.sleep = {
-    go(s) {
+    go(s, a) {
+      const bed = goSeat(s, a, 'sleep', FOODAREA); if (bed) return bed;
       const h = c.home(), an = s.i / ELS.length * Math.PI * 2 + 0.4;
       const tx = Math.floor(h.x + Math.cos(an) * SLEEPR), tz = Math.floor(h.z + Math.sin(an) * SLEEPR);
       return pathTo(s, tx, tz) || pathFind(s, (x, z) => nearHome(x, z, SLEEPR + 2), 1500) || [];
     },
-    do(s, a) { if (a.t === 0) s.yaw = s.i * 1.7; return !isNight(); }, mo: () => 'sleepcurl', fm: () => 'shut', sleep: true,
+    do(s, a) {
+      if (a.seat) { if (!c.furn.list.includes(a.seat.o)) return true; if (a.t === 0) perch(s, a.seat); }
+      else if (a.t === 0) s.yaw = s.i * 1.7;
+      return !isNight();
+    },
+    mo: (s, a) => a.seat ? 'bed' : 'sleepcurl', fm: () => 'shut', sleep: true, end(s, a) { if (a.seat) unperch(s, a.seat); },
+  };
+  // すわる：いす・ベンチ・スツール・クッションに、正面を向いて、ひと休み
+  ACT.sit = {
+    go: (s, a) => goSeat(s, a, 'sit', AREA),
+    do(s, a) {
+      if (!c.furn.list.includes(a.seat.o)) return true;
+      if (a.t === 0) { perch(s, a.seat); if (Math.random() < 0.4) say(s, SAY.sit); }
+      return a.t >= SITSEC;
+    },
+    mo: () => 'sit', end(s, a) { unperch(s, a.seat); },
   };
   // ひるね：その場ですわって、うとうと
   ACT.nap = {do: (s, a) => a.t >= NAPSEC || s.ene >= 70, mo: () => 'doze', fm: () => 'shut', sleep: true};
@@ -349,6 +391,7 @@ export function makeLife(c) {
   // 属性ごとのしぐさ（ゲームのひとりのときのしぐさ）：土 小石をならべる・木 花のにおい・水 水べをのぞく・火 手をかざす・風 くるくる
   ACT.quirk = {
     go(s, a) {
+      if (s.el === 'fire') { const F = c.furn.list.filter(o => o.id === 'campfire' && nearHome(o.x, o.z, AREA)).sort((p, q) => dist(p, s) - dist(q, s)); for (const o of F.slice(0, 2)) { const p = pathTo(s, o.x, o.z, true); if (p) { a.look = {x: o.x, z: o.z}; a.mo = 'qwarm'; return p; } } }   // 火の子は、たき火に手をかざす
       if (s.el === 'wood') { const p = pathFind(s, (x, z) => D8.slice(0, 4).some(([dx, dz]) => { const d = c.decorAt(x + dx, z + dz); if (d && d.flower) { a.look = {x: x + dx, z: z + dz}; return true; } return false; }), 1200); if (p) { a.mo = 'qsniff'; return p; } a.mo = 'qlookup'; return []; }
       if (s.el === 'water') { const p = pathFind(s, (x, z, y) => D8.slice(0, 4).some(([dx, dz]) => { if (wet(x + dx, y - 1, z + dz) || wet(x + dx, y, z + dz)) { a.look = {x: x + dx, z: z + dz}; return true; } return false; }), 2500); if (p) { a.mo = 'qpeek'; return p; } a.mo = 'qbox'; return []; }
       a.mo = {earth: 'qstone', fire: 'qwarm', wind: 'qspin'}[s.el]; return [];
@@ -427,7 +470,6 @@ export function makeLife(c) {
     mo: () => 'carry',
   };
   // 作業台・はたおり機で、たのまれた物を作る：台の正面に立って、時計の分ぶん
-  const FRONT = [[0, 1], [1, 0], [0, -1], [-1, 0]];   // 向き r の正面のとなり（南・東・北・西）
   ACT.craft = {
     go(s, a) {
       const od = c.furn.orderFor(s); if (!od) return null;
@@ -474,6 +516,7 @@ export function makeLife(c) {
     if (rain && s.el !== 'water' && Math.random() < 0.5 && start(s, 'shelter')) return;
     if (!rain && (s.fun < FUNLOW[s.el] || Math.random() < PLAYP) && play(s)) return;
     if (Math.random() < CRAFTP && c.furn.orderFor(s) && start(s, 'craft')) return;
+    if (!rain && Math.random() < SITP && start(s, 'sit')) return;
     const r = Math.random();
     if (r < WORKP && work(s)) return;
     if (r < WORKP + TALKP && talk(s)) return;
@@ -563,6 +606,7 @@ export function makeLife(c) {
   }
   // 体を動かす：1ブロックの段はとんでのぼる・重さ・水にういたら岸へ
   function move(s, vx, vz, dt) {
+    if (s.perch) { s.x = s.perch.x; s.y = s.perch.y; s.z = s.perch.z; s.vy = 0; s.ground = true; s.walk = false; s.lastD = 0; return; }   // 家具の上
     const {hitsAt} = c, spH = c.spH();
     if ((vx || vz) && s.ground) {
       const sp = Math.hypot(vx, vz), ax = Math.floor(s.x + vx / sp * (SP_R + 0.2)), fz = Math.floor(s.z + vz / sp * (SP_R + 0.2)), fy = Math.floor(s.y + 0.01);
