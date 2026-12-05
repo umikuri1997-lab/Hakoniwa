@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>はこにわクラフト</title>
+<!-- ブロックをほる・置く・歩くゲーム（はこにわぐらしとはべつのページ）。three.js 0.170.0（../proto3d/vendor/。MIT）。面の絵は tools/craft/make_tex.py -->
+<style>
+:root{--panel:rgba(253,248,239,.92);--ink:#4a3a35;--btn:#f4e6cf;--on:#e8b07a}
+html,body{margin:0;height:100%;overflow:hidden;background:#9ccbe8;color:var(--ink);font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+*{border-radius:0}
+canvas#cv{display:block;width:100vw;height:100vh}
+#cross{position:fixed;left:50%;top:50%;width:22px;height:22px;margin:-11px 0 0 -11px;pointer-events:none}
+#cross:before,#cross:after{content:"";position:absolute;background:#fff;mix-blend-mode:difference}
+#cross:before{left:10px;top:2px;width:2px;height:18px}
+#cross:after{top:10px;left:2px;height:2px;width:18px}
+#prog{position:fixed;left:50%;top:50%;width:40px;height:6px;margin:16px 0 0 -20px;background:rgba(74,58,53,.4);display:none;pointer-events:none}
+#prog i{display:block;height:100%;background:#fff;width:0}
+#hud{position:fixed;left:8px;top:calc(8px + env(safe-area-inset-top));background:var(--panel);padding:6px 9px;font-size:15px;line-height:1.5;max-width:calc(100vw - 120px);box-shadow:0 2px 8px rgba(74,58,53,.15);pointer-events:none}
+#hud b{font-size:20px}
+#bar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(8px + env(safe-area-inset-bottom));display:flex;gap:3px;background:var(--panel);padding:4px;box-shadow:0 2px 8px rgba(74,58,53,.15)}
+.slot{width:38px;height:38px;border:2px solid transparent;background:var(--btn);padding:1px;box-sizing:content-box;display:flex;align-items:center;justify-content:center}
+.slot.on{border-color:var(--on);background:#fff}
+.slot canvas{width:36px;height:36px;image-rendering:pixelated}
+#menu{position:fixed;right:8px;top:calc(8px + env(safe-area-inset-top));display:flex;gap:6px}
+button{font:inherit;font-size:15px;border:0;background:var(--btn);color:var(--ink);padding:7px 10px;box-shadow:0 2px 6px rgba(74,58,53,.15)}
+button:active{background:var(--on);color:#fff}
+#jump{position:fixed;right:18px;bottom:calc(70px + env(safe-area-inset-bottom));width:64px;height:64px;display:none;font-size:15px;opacity:.85}
+#stick{position:fixed;width:96px;height:96px;margin:-48px 0 0 -48px;border:2px solid rgba(255,255,255,.7);background:rgba(74,58,53,.15);display:none;pointer-events:none}
+#stick i{position:absolute;left:30px;top:30px;width:36px;height:36px;background:rgba(255,255,255,.8)}
+.sheet{position:fixed;inset:0;background:rgba(74,58,53,.35);display:none;align-items:center;justify-content:center}
+.sheet>div{background:var(--panel);padding:14px;max-width:min(92vw,520px);max-height:84vh;overflow:auto;box-shadow:0 4px 16px rgba(74,58,53,.3)}
+.sheet h2{margin:0 0 8px;font-size:20px}
+.sheet p{margin:6px 0;font-size:15px;line-height:1.6}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:6px;margin:8px 0}
+#grid button{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:15px;padding:6px 4px}
+#grid canvas{width:40px;height:40px;image-rendering:pixelated}
+#hold{position:relative;overflow:hidden}
+#hold i{position:absolute;left:0;top:0;bottom:0;width:0;background:rgba(160,90,40,.35)}
+#err{position:fixed;left:8px;right:8px;top:40%;background:#fff3f0;color:#a0402a;padding:10px;display:none;white-space:pre-wrap;font-size:15px}
+</style>
+<script type="importmap">{"imports":{"three":"../proto3d/vendor/three.module.min.js"}}</script>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="cross"></div>
+<div id="prog"><i></i></div>
+<div id="hud">読みこみ中…</div>
+<div id="menu"><button id="bagBtn">もちもの</button><button id="helpBtn">メニュー</button></div>
+<div id="bar"></div>
+<button id="jump">ジャンプ</button>
+<div id="stick"><i></i></div>
+<div class="sheet" id="bag"><div>
+  <h2>もちもの</h2>
+  <p>えらんだら、下のバーの、いまえらんでいる所に入ります。</p>
+  <div id="grid"></div>
+  <button id="bagClose">とじる</button>
+</div></div>
+<div class="sheet" id="help" style="display:flex"><div>
+  <h2>はこにわクラフト</h2>
+  <p>ブロックをほったり、置いたりして、すきなものを作ろう。</p>
+  <p id="howPc">【パソコン】WASD：歩く ／ スペース：ジャンプ ／ マウス：見まわす<br>左クリックを長おし：ほる ／ 右クリック：置く ／ ホイール・1〜9：えらぶ ／ Esc：メニュー</p>
+  <p id="howTouch">【スマホ】左はんぶんをなぞる：歩く ／ 右はんぶんをなぞる：見まわす<br>右はんぶんを長おし：ほる ／ 右はんぶんをタップ：置く</p>
+  <p>作ったものは、この機械に、自動でのこります。</p>
+  <p><button id="start">あそぶ</button></p>
+  <p><button id="hold">おしつづけて、はじめから（作ったものはきえる）<i></i></button></p>
+</div></div>
+<div id="err"></div>
+<script type="module" src="./main.js"></script>
+</body>
+</html>
