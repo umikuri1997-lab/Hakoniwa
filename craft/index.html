@@ -62,7 +62,7 @@ button.lackb{opacity:.45}
 @media (pointer:coarse){#lightBtn i{display:none}}
 /* ひらく画面 */
 .sheet{position:fixed;z-index:5;inset:0;background:rgba(10,14,30,.38);display:none;align-items:center;justify-content:center}
-.sheet>div{width:max-content;max-width:calc(100vw - 12px);max-height:calc(100vh - 20px);overflow:auto;padding:16px;border-radius:16px;animation:nyu .16s cubic-bezier(.2,.9,.3,1.2)}
+.sheet>div{width:max-content;max-width:calc(100vw - 12px);max-height:calc(100vh - 20px);overflow:hidden;overscroll-behavior:none;padding:16px;border-radius:16px;animation:nyu .16s cubic-bezier(.2,.9,.3,1.2)}
 @media (max-width:479px){.sheet>div{padding:6px}}
 @keyframes nyu{0%{transform:translateY(14px) scale(.97);opacity:0}100%{transform:none;opacity:1}}
 .sheet .hd{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:0 0 12px}
@@ -101,6 +101,15 @@ button.lackb{opacity:.45}
 #fBody .bar2{height:6px;border-radius:3px;background:rgba(255,255,255,.18);overflow:hidden;margin-top:4px}
 #fBody .bar2 i{display:block;height:100%;background:var(--acc)}
 .lack{color:#ff8f7d}
+.boxcols{display:flex;flex-direction:column;gap:0}
+.boxcols .bc{min-width:0}
+@media (min-aspect-ratio:3/2) and (max-height:520px){.boxcols{flex-direction:row;gap:18px}}
+@media (max-height:520px){:root{--s:34px}.sheet>div{padding:8px 10px}.sheet h2{font-size:17px}.sheet .hd{margin:0 0 6px}.sheet h3{margin:8px 0 4px}.how{gap:3px 16px;margin:0 0 8px}.acts{margin:8px 0 2px}#help .sub{margin-top:8px;padding-top:8px}#help h2{display:none}#help .acts .pri{min-width:110px}}
+.fgrid .pager{grid-column:1/-1}
+.pager{display:flex;align-items:center;justify-content:center;gap:16px;margin:4px 0 0;font-weight:700;font-variant-numeric:tabular-nums}
+.pager button{min-width:56px;min-height:44px;padding:0 14px}
+.pager button:disabled{opacity:.35;box-shadow:none}
+.pager span{min-width:56px;text-align:center}
 .how{display:grid;grid-template-columns:max-content 1fr;gap:6px 18px;margin:4px 0 14px;line-height:1.4}
 .how dt{color:var(--muted)}
 .how dd{margin:0}
@@ -110,6 +119,9 @@ button.lackb{opacity:.45}
 #help .sub{border-top:1.5px solid rgba(255,255,255,.2);margin-top:14px;padding-top:12px}
 #hold{position:relative;overflow:hidden}
 #hold i{position:absolute;left:0;top:0;bottom:0;width:0;background:rgba(255,120,90,.5)}
+#floats{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:4}
+.dmg{position:absolute;left:0;top:0;font-weight:900;font-size:22px;text-shadow:0 2px 0 rgba(10,14,30,.8),0 0 6px rgba(10,14,30,.8);will-change:transform;font-variant-numeric:tabular-nums}
+#flash{position:fixed;inset:0;pointer-events:none;background:radial-gradient(circle at 50% 55%,rgba(255,244,200,.9),rgba(255,230,150,.35) 60%,rgba(255,210,100,0));opacity:0;z-index:4}
 #ptr{position:fixed;z-index:3;left:0;top:0;display:none;pointer-events:none;will-change:transform}
 #ptr .ar{width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;background:rgba(22,28,48,.82);border:2px solid var(--acc);display:flex;align-items:center;justify-content:center}
 #ptr .ar svg{width:20px;height:20px;fill:var(--acc)}
@@ -212,6 +224,7 @@ button.lackb{opacity:.45}
   <div class="acts"><button id="start" class="pri">あそぶ</button><button id="qual"></button></div>
   <div class="sub"><p class="note">作ったものは、自動でのこります。</p><button id="hold">おしつづけて、作ったものをけす<i></i></button></div>
 </div></div>
+<div id="floats"></div><div id="flash"></div>
 <div id="ptr"><div class="ar"><svg viewBox="0 0 24 24"><path d="M12 3l8 15-8-4-8 4z"/></svg></div><div class="d"></div></div>
 <div id="goal" class="pn"><small>もくひょう</small><b id="goalT"></b><span id="goalH"></span><div id="goalBar"><i></i></div></div>
 <div id="dream"></div>

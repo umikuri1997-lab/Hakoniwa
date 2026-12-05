@@ -330,7 +330,7 @@ ACT.fight = {
     a.tgt = d > 0.9 ? {x: e.x, z: e.z} : {x: s.x, z: s.z};
     if (d <= 1.1 && Math.abs(e.y - s.y) < 1.6) {
       faceTo(s, e.x, e.z);
-      if (a.cool <= 0) { a.cool = FIGHT.cool; a.hitT = 0.5; c.night.hit(e, FIGHT.dmg, 0.4, s); say(s, SAY.fight); }
+      if (a.cool <= 0) { a.cool = FIGHT.cool; a.hitT = 0.5; c.night.hit(e, FIGHT.dmg, 0.4, s); sfx(s, 'fireatk', 0.6, 1); say(s, SAY.fight); }
     }
     return a.t > 30;
   },
