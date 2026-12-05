@@ -2,6 +2,7 @@
 // 家具は、せいれいの大きさ（1ブロック＝ゲームの1マス。持ち主がえらんだ）。数字は、はこにわぐらし（js/data.js の BL・js/boxes.js・js/proc.js）と同じ実数。
 import * as THREE from 'three';
 import {matcapify} from './gfx.js';
+import {GLTFLoader} from '../proto3d/vendor/addons/loaders/GLTFLoader.js';
 
 // 家具：n 名前・sz 置くマス（よこ,おく）・mat 素材（wood＝丸太・stone＝石のブロック。ほかは素材の物）・min せいれいが作る時間（時計の分。ゲームの time÷1.5）
 //   deco 絵のある物（JSON でなく DECO の形）・flat ぶつからない・wall かべにかける（うしろのマスがブロック）
@@ -51,9 +52,17 @@ export const FURN = {
   // 夜のそなえ（はこにわぐらしの表と同じ素材の数・作る時間は time÷1.5）。guard＝せいれいが上に立つ高さ（見張り台の床）・trap＝上のコワイノにダメージ
   spike: {n: 'とげの罠', cat: 'guard', mat: {wood: 2, stone: 2}, min: 67, flat: true, trap: 1},
   watch: {n: '見張り台', cat: 'guard', sz: [2, 2], mat: {wood: 25, stone: 20}, min: 100, guard: 2.45},
+  // NVIDIA SimReady Assets（CC-BY-4.0。furn/sr/CREDITS.txt）の本物の形。glb 形のファイル・sc 大きさの倍（実物のメートル×sc ＝ ブロック。Claude がえらんだ数字）・snd さわった音の材質（SNDOF）
+  tsubo: {n: 'つぼ', cat: 'cook', mat: {stone: 3}, min: 53, glb: 'tsubo', sc: 2.5, snd: 'clay'},
+  tokkuri: {n: 'とっくり', cat: 'cook', mat: {stone: 2}, min: 53, glb: 'tokkuri', sc: 2.4, snd: 'clay'},
+  bin: {n: 'ガラスびん', cat: 'cook', mat: {stone: 2, wood: 1}, min: 53, glb: 'bin', sc: 3, snd: 'glass'},
+  rosoku: {n: 'ろうそく', cat: 'env', mat: {wood: 1, eda: 2}, min: 40, glb: 'rosoku', sc: 5, snd: 'wax', flat: true, light: {c: 0xffb860, i: 0.9, d: 4, y: 0.42}},
+  ryouribon: {n: '料理の本', cat: 'living', mat: {wood: 2, nuno: 1}, min: 40, glb: 'ryouribon', sc: 3.2, snd: 'paper', flat: true},
   temple: {n: '神殿', sz: [3, 2], ui: 'temple', fixed: true},
   matyard: {n: '材料置き場', box: Infinity, ui: 'box', fixed: true},
 };
+// さわった・置いた音（main.js の playU の名前・大きさ・高さ）。どれも、もとからある音を材質に合わせて高さを変えた物（聞いていない）
+export const SNDOF = {clay: ['tink', 0.7, 0.62], glass: ['tink', 0.8, 1.45], wax: ['dust', 0.5, 1.5], paper: ['page', 0.6, 0.9]};
 export const FURNCAT = [['living', 'くらし'], ['cook', '料理・水'], ['other', 'しまう・はたらく'], ['env', 'まわり・あかり'], ['toy', '遊び'], ['guard', '夜のそなえ']];   // 作業台の一覧の分け方
 export const BOXSTACK = 99;              // 箱の1つのわくに入る数（ゲームの STACK）
 export const ORDERMAX = 3;               // 作業台1つに、たのめる数（ゲームの依頼ボード）
@@ -113,7 +122,7 @@ export function makeFurn(c) {
   // c：scene・renderer・ID（素材の名前 → もちものの番号：wood・stone・eda・shina・kasa・funba・nuno）・itemOf（家具の id → もちものの番号）
   //    get・solid・save()・plants（草のかたち）・hourAt・time()・sfx(名前,大きさ,高さ)・fx
   const {scene} = c;
-  const data = {}, geos = {}, decoMat = {};
+  const data = {}, geos = {}, decoMat = {}, glbs = {};
   const grain = new THREE.TextureLoader().load('tex/fgrain.png');
   grain.wrapS = grain.wrapT = THREE.RepeatWrapping; grain.colorSpace = THREE.NoColorSpace; grain.anisotropy = 4;
   // 色は頂点の色、木目などは、場所から3つの向きの面にはる（はる絵の番号 aK：1 木目・2 石・3 しっくい・4 金属・5 木の皮）
@@ -129,6 +138,13 @@ export function makeFurn(c) {
   async function load() {
     await Promise.all(Object.keys(FURN).map(async id => {
       if (FURN[id].deco) { geos[id] = DECO[FURN[id].deco](id); geos[id].computeBoundingBox(); data[id] = {h: geos[id].boundingBox.max.y}; decoMat[id] = decoMaterial(id); return; }
+      if (FURN[id].glb) {
+        const g = (await new GLTFLoader().loadAsync('furn/sr/' + FURN[id].glb + '.glb')).scene, b = new THREE.Box3().setFromObject(g), k = FURN[id].sc;
+        g.position.set(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2);   // 底の真ん中を原点に
+        const w = new THREE.Group(); w.add(g); w.scale.setScalar(k);
+        w.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; const m = o.material; if (m.map) m.map.anisotropy = 4; if ((o.name || m.name || '').includes('glass')) { m.transparent = true; m.opacity = 0.55; m.depthWrite = false; } } });
+        glbs[id] = w; data[id] = {h: (b.max.y - b.min.y) * k}; return;
+      }
       const d = await (await fetch('furn/' + id + '.json')).json();
       const n = d.c.length, P = new Float32Array(n * 9), C = new Float32Array(n * 9), K = new Float32Array(n * 3), col = new THREE.Color();
       for (let i = 0; i < n * 9; i++) P[i] = d.v[i] / 1000;
@@ -156,6 +172,7 @@ export function makeFurn(c) {
     return out;
   }
   function meshOf(id) {
+    if (glbs[id]) { const [w, d] = szOf(id), g = new THREE.Group(), q = glbs[id].clone(); q.position.set(w / 2, 0, d / 2); g.add(q); return g; }
     const m = new THREE.Mesh(geos[id], decoMat[id] || mat); m.castShadow = m.receiveShadow = true; return m;
   }
   function add(id, x, y, z, r, box) {

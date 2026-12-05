@@ -7,6 +7,7 @@ export const OTAKI = {wood: 3, stone: 3, eda: 3, shina: 5, kasa: 5, funba: 5, nu
 export const LEARN = {
   stool: 1, chair: 3, torch: 1, pouf: 1, achair: 5, ltable: 5, tub: 3, cooktable: 3, sink: 7, monstera: 4, shelf1: 9, wshelf: 9, signpost: 1,
   noren: 7, parasol: 7, slide: 9, sandbox: 9, seesaw: 11, dtable: 14, jar: 3, swing: 9, campfire: 7, rug1: 3, curtain1: 5, paint2: 5,
+  tsubo: 1, tokkuri: 1, bin: 2, rosoku: 1, ryouribon: 2,
   spike: 1, watch: 20, woodpath: 4, hwall: 6, logwall: 9, plasterwall: 11, gate: 4, door: 5, window: 3, ladder_wood: 8, stairs_wood: 25, slope_earth: 20, bridge: 2, bedge: 2,
 };
 // コワイノのレシピ（夜のPRで手に入るようにする。それまでは作れない）
