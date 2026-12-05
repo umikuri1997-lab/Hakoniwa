@@ -10,6 +10,7 @@ import {OTAKI, LEARN, KWR, GEAR, WELCOME, FIRST, gearAt} from './power.js';
 import {makeRain} from './rain.js';
 import {makeStump} from './stump.js';
 import {makeNight, LIGHT} from './night.js';
+import {makeFinale} from './finale.js';
 import {GOALS, PROLOGUE, DREAM, INTRO, REST, GOD, E08, plain} from './story.js';
 import {makeFurn, FURN, LOOM, ORDERMAX, FURNCAT} from './furn.js';
 import {Spirits} from '../js/3d/spirits.js';
@@ -661,7 +662,7 @@ function placeTemple() {
   return false;
 }
 // 切り株（お話の調べの場所）：はじめの場所から東の、たいらな草の所（3×3）。見えるだけの物で、ぶつからない
-let night = null, lightCd = 0;
+let night = null, fin = null, lightCd = 0;
 let stump = null;
 function placeStump() {
   const sp = st.stump;
@@ -881,6 +882,7 @@ const dayNo = () => Math.floor(daySec / DAYSEC);
 let wxForce = null;
 function wxOf(d) {
   if (wxForce) return wxForce;
+  if (st.stormDay === d) return 'rain';   // 霧のむこうの影の前の日は、あらし
   if (d <= 0) return 'sun';              // 1日めは晴れ
   let r = hash(d, 7, seed);
   for (const k in WX) { if ((r -= WX[k].p) < 0) return k; }
@@ -1540,7 +1542,21 @@ const STUMPR = 9, STUMPNEAR = 3.6;
 const dirTxt = (dx, dz) => { const n = Math.hypot(dx, dz); const a = Math.round((Math.atan2(dx, -dz) / (Math.PI / 4) + 8)) % 8; return Math.round(n) + 'マス ' + ['北', '北東', '東', '南東', '南', '南西', '西', '北西'][a] + 'のほう'; };
 const stumpD = () => stump ? Math.hypot(stump.x - pl.x, stump.z - pl.z) : 1e9;
 const stumpHas = id => !!stump && furn.list.some(o => o.id === id && Math.hypot(o.x + 0.5 - stump.x, o.z + 0.5 - stump.z) <= STUMPR);
-function stumpGrow() { if (stump) stump.set(Math.max(0, ...GOALS.filter(g => g.field && st.fd && st.fd[g.id]).map(g => g.field.stage))); }
+// 御神木のそばの、うえた花の数／花畑をひろげる／かけらをとどける
+function plantedNear(kind) { if (!stump) return 0; let n = 0; for (const [k, v] of planted) { if (v !== kind) continue; if (Math.hypot(k % W + 0.5 - stump.x, Math.floor(k / W) + 0.5 - stump.z) <= 8) n++; } return n; }
+function bloomAround(cx, cz, r, n) {
+  const KINDS = ['clover', 'bellf', 'salvia', 'lily'], ch = new Set();
+  for (let i = 0; i < n * 3 && n > 0; i++) {
+    const a = Math.random() * 6.283, d = 1.6 + Math.random() * r, x = Math.floor(cx + Math.cos(a) * d), z = Math.floor(cz + Math.sin(a) * d);
+    if (!inW(x, 0, z) || planted.has(x + z * W)) continue;
+    const y = topY(x, z), id = get(x, y, z); if ((id !== GRASS && id !== DRY) || get(x, y + 1, z) || furn.furnAt(x, y + 1, z)) continue;
+    planted.set(x + z * W, KINDS[Math.floor(Math.random() * 4)]); mowedM.delete(x + z * W); ch.add(Math.floor(x / CH) + ',' + Math.floor(z / CH)); n--;
+  }
+  for (const k of ch) { const [a, b] = k.split(',').map(Number); trees.buildDecor(a, b, seed, qual === 'lo'); }
+  saveT = saveT || 1;
+}
+function addShard() { st.shards = (st.shards || 0) + 1; if (stump) stump.setShards(st.shards); saveT = saveT || 1; }
+function stumpGrow() { if (stump) { stump.set(Math.max(0, ...GOALS.filter(g => g.field && st.fd && st.fd[g.id]).map(g => g.field.stage))); stump.setShards(st.shards || 0); if (st.setSh >= 3) stump.glow(st.cleared ? 2 : 1); } }
 function fieldHint(g) {
   if (!stump) return '';
   if (!stumpHas(g.field.prep)) return FURN[g.field.prep].n + 'を、切り株のそばに置こう（切り株は ' + dirTxt(stump.x - pl.x, stump.z - pl.z) + '）';
@@ -1563,6 +1579,7 @@ function fieldTry(g) {
 function goalStart(g) {
   if (g.boss) { st.bossWarn = dayNo(); st.kills0 = st.kills || 0; }
   if (g.learn === 'guard') { st.guard = true; toast('フタバが「こもれびのまもり」をおぼえた'); }
+  if (g.fin) fin.start(g.fin);
   if (g.kage) st.kg = {day: dayNo(), mark: null, look: false, taleDay: null, taleLate: false, done: false};
 }
 // 大きなかげのあと：話を聞いたつぎの日から、島の南に出る。近づいて調べ、そのあとの18時に、フタバの話
@@ -1597,10 +1614,11 @@ function goalDraw() {
   const g = GOALS[st.i], r = !g;
   $('goal').style.display = st.ph === 'new' ? 'none' : 'block';
   $('goalT').textContent = r ? REST.text : g.text;
-  $('goalH').textContent = r ? REST.how : g.kage ? kageHint() : g.field ? fieldHint(g) : (g.prog ? g.prog(GCTX) + '　' : '') + g.how;
+  $('goalH').textContent = r ? REST.how : g.fin ? fin.hint(g.fin) : g.kage ? kageHint() : g.field ? fieldHint(g) : (g.prog ? g.prog(GCTX) + '　' : '') + g.how;
 }
 function storyStep(dt) {
   if (nostory || talkOn || st.ph === 'new' || !stBegun) return;
+  if (fin) fin.step(dt, GOALS[st.i]);
   if (stWait > 0) { stWait -= dt; return; }
   const g = GOALS[st.i];
   if (!g) { if (st.ph !== 'rest') { st.ph = 'rest'; goalDraw(); } return; }
@@ -1614,11 +1632,12 @@ function storyStep(dt) {
   if (stChk > 0) return;
   stChk = 0.5;
   if (g.kage) kageStep();
-  if (g.prog || g.field || g.kage) goalDraw();
+  if (g.prog || g.field || g.kage || g.fin) goalDraw();
   if (g.field && !(st.fd && st.fd[g.id])) fieldTry(g);
-  if (g.field ? !!(st.fd && st.fd[g.id]) : g.check(GCTX)) {
+  if (g.fin ? fin.done(g.fin) : g.field ? !!(st.fd && st.fd[g.id]) : g.check(GCTX)) {
     playU('wdone', 0.6, 1.3);
-    talkStart(typeof g.story === 'function' ? g.story({choice: st.ch.futabaBrave}) : g.story, () => { if (g.pay) for (const k in g.pay) takeN(MATID[k], g.pay[k]); giveAll(g.give2, g.msg2); if (g.kage && kageMesh) { scene.remove(kageMesh); kageMesh = null; } if (g.enemy) { st.enemy = true; lightBtnShow(); } st.i++; st.ph = 'talk'; goalDraw(); });
+    if (!g.story) { st.i++; st.ph = 'talk'; goalDraw(); return; }
+    talkStart(typeof g.story === 'function' ? g.story({choice: st.ch.futabaBrave}) : g.story, () => { if (g.pay) for (const k in g.pay) takeN(MATID[k], g.pay[k]); giveAll(g.give2, g.msg2); if (g.shard) { addShard(); toast('ヌシのかけらが、御神木にとどいた（' + st.shards + '/3）'); } if (g.kage && kageMesh) { scene.remove(kageMesh); kageMesh = null; } if (g.enemy) { st.enemy = true; lightBtnShow(); } st.i++; st.ph = 'talk'; goalDraw(); });
   }
 }
 // ---- 守り神の光：ねらった所（コワイノか地面）に光を落とす。パワー1・つぎまで 10秒（強化でみじかく） ----
@@ -1879,15 +1898,19 @@ async function boot() {
   life = makeLife({get, solid: id => solid(id) && !(BL[id].shape && SPSHAPE.includes(BL[id].shape)), stand: id => solid(id) && !(BL[id].shape && ['fence', 'edge', 'gate', 'door', 'pane', 'ladder'].includes(BL[id].shape)), inW, topY, hitsAt: (x, y, z, r, h) => hitsAt(x, y, z, r, h, true), landY: (x, y, z) => landY(x, y, z, SP_R, spH), W, H, GRAV, ID: {WATER, STONE, GRASS, TRUNK}, home: () => ({x: home.x + 0.5, z: home.z + 0.5}), spirits, spH: () => spH,
     trees, treeList, TREEKIND, cut: cutTrees, picked, fellTree, setBlock, fx, sfx: playU, pl, hour: () => hourAt(daySec), time: () => daySec, day: dayNo,
     dh: () => ((hourAt(daySec + DT) - hourAt(daySec)) + 24) % 24, rainK: () => wx.rain, decorAt, mow, mowed, save: () => { saveT = saveT || 1; }, camera, bubbles: $('bubbles'),
-    furn, MAT: MATID, orderDone, elements: () => pw.els, get night() { return night; },
+    furn, MAT: MATID, orderDone, elements: () => pw.els, get night() { return night; }, onTalk: () => { st.talks = (st.talks || 0) + 1; },
     near: (x, y, z) => [pl, ...sps].some(o => Math.abs(o.x - x - 0.5) < 1.2 && Math.abs(o.z - z - 0.5) < 1.2 && Math.abs(o.y - y - 1) < 1.5)});
   sps = life.sps; SP_R = life.SP_R;
   night = makeNight({scene, get, solid, inW, W, H, BL, state: st, camera,
     ID: {WATER, STONE, LOG, HWALL, LOGWALL, PLASTER, YOZORA, FENCE, GATE, DOOR, YDOOR, PANE},
-    home: () => home, shake: t => { shake = t; }, talk: () => talkStart(E08), hour: () => hourAt(daySec), day: dayNo, sps: () => sps, life, fx, sfx: playU, toast, addPower, setBlock, topY, furn, wxRain: () => wx.rain,
+    home: () => home, shake: t => { shake = t; }, talk: L => talkStart(L || E08), hour: () => hourAt(daySec), day: dayNo, sps: () => sps, life, fx, sfx: playU, toast, addPower, setBlock, topY, furn, wxRain: () => wx.rain,
     lit: (x, y, z) => furn.list.some(o => FURN[o.id].light && Math.hypot(o.x + 0.5 - x, o.z + 0.5 - z) < 5),
+    treeTarget: () => stump && !st.cleared ? {x: stump.x, y: stump.y, z: stump.z, tree: true, cd: {}} : null, loseFinal: () => { st.finalDay = dayNo() + 3; st.finalLose = (st.finalLose || 0) + 1; },
     dropRecipe: (x, y, z) => { const L = [...KWR].filter(k => !pw.know[k]); if (!L.length) return; const k = L[Math.floor(Math.random() * L.length)]; pw.know[k] = true; saveT = saveT || 1; fx.sparkle(x, y, z, 14); toast('コワイノのレシピを おぼえた：' + FURN[k].n); }});
   await night.load('./kw/');
+  fin = makeFinale({scene, st, pl, SEA, ID: {GRASS, DIRT, DRY}, get, inW, topY, furn, get stump() { return stump; }, home: () => home, sps: () => sps, life, night, fx, sfx: playU, toast, talk: (L, cb) => talkStart(L, cb), talkOn: () => talkOn,
+    hour: () => hourAt(daySec), day: dayNo, give: (k, n) => { receive(MATID[k], n); }, plantedNear, bloom: bloomAround, addShard, save: () => { saveT = saveT || 1; }, shake: t => { shake = t; }, setBlock});
+  stumpGrow();
   lightBtnShow();
   life.init(); pwShow();
   if (d && d.cnt) Object.assign(life.cnt, d.cnt);

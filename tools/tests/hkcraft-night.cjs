@@ -54,6 +54,16 @@ const MIME={'.html':'text/html','.js':'text/javascript','.json':'application/jso
     {const st=C.story.st;st.bossWarn=C.hourAt?0:0;const d=Math.floor(C.daySec/1200);st.bossWarn=d-3;N.makePlan(d);out.boss=[N.plan.list.some(q=>q.type==='boss'),N.plan.list.find(q=>q.type==='boss').at];
      const bo=N.add('boss',C.pl.x+6,gy,C.pl.z);bo.stun=99;const n0=N.enemies.length;N.hit(bo,300,0);out.rage=[bo.raged,N.enemies.length-n0,bo.T.hp];
      kill();out.bk=[st.bossKills,st.ookDay!=null];}
+    // 最後の夜：2日前・1日前に強い影の群れ・その日にヨルノオオカゲ。御神木にとどくと負け（3日あと）・たおすとかけら
+    {const st=C.story.st;const d=Math.floor(C.daySec/1200);st.finalDay=d+2;N.makePlan(d);const r1=N.plan.list.map(q=>q.type).join();
+     st.finalDay=d+1;N.makePlan(d);const r2=N.plan.list.length;st.finalDay=d;N.makePlan(d);const r3=N.plan.list.map(q=>q.type);
+     out.final=[r1.split(',').sort().join(),r2,r3.includes('boss2'),r3.includes('boss'),r3.includes('breaker')];
+     const b2=N.add('boss2',C.story.stump.x+2.5,gy,C.story.stump.z);b2.hitCd=0;b2.stun=0;
+     // 木をねらう：ちかづくと、負け
+     const tx=C.story.stump;N.enemies.forEach(q=>{if(q!==b2)N.hit(q,9999,0)});b2.x=tx.x+1.5;b2.z=tx.z;b2.y=tx.y;C.run(1);
+     out.lose=[N.enemies.length,st.finalDay-d,st.finalLose];
+     st.finalDay=d;const b3=N.add('boss2',cx+0.5,gy,cz-5);b3.stun=99;N.hit(b3,600,0);out.b2rage=[b3.raged,N.enemies.length];kill();
+     const b4=N.add('boss2',cx+0.5,gy,cz-5);b4.stun=99;N.hit(b4,99999,0);out.win=[st.finalWon,!!st.shardAt,st.shardTaken];st.finalWon=false;st.finalDay=null;st.shardAt=null;}
     // こもれびのまもり：フタバが、ねらわれている火のせいれいを守る（おなかのへり 0.5倍）
     {const st=C.story.st;st.guard=true;put(fi,-3,3);put(wo,-4,3);const eg=N.add('basic',fi.x+0.5+1,gy,fi.z);eg.stun=99;C.run(1.2);out.guard2=[fi.guardT>0,st.guardUsed];
      fi.hun=80;eg.stun=0;eg.hitCd=0;eg.tgt=fi;C.run(0.2);out.gd=[80-fi.hun<=4.2];kill();}
@@ -65,6 +75,6 @@ const MIME={'.html':'text/html','.js':'text/javascript','.json':'application/jso
   assert.equal(r.btn,'block');assert.deepEqual(r.plan,[1,'basic',1]);assert.equal(r.came,1);assert.equal(r.type,'basic');assert.deepEqual(r.walk,[r.walk[0],true]);
   assert.equal(r.act[0],'flee');assert.equal(r.act[1],'fight');assert.equal(r.fight[1],true);
   assert.deepEqual(r.light.slice(0,1),[4]);assert.ok(r.light[1]<=90);assert.equal(r.light[2],true);assert.equal(r.light[3],10);assert.deepEqual(r.cd,[4]);
-  assert.equal(r.trap,95);assert.equal(r.guard[0],1);assert.equal(r.guard[1],true);assert.deepEqual(r.hit,[true,true,true]);assert.deepEqual(r.boss,[true,5]);assert.deepEqual(r.rage,[true,2,600]);assert.deepEqual(r.bk,[1,true]);assert.deepEqual(r.guard2,[true,true]);assert.deepEqual(r.gd,[true]);assert.ok(r.ring1<r.ring0);assert.equal(r.nearW,true);assert.deepEqual(r.morning,[0,true]);assert.equal(r.saved,2);
+  assert.equal(r.trap,95);assert.equal(r.guard[0],1);assert.equal(r.guard[1],true);assert.deepEqual(r.hit,[true,true,true]);assert.equal(r.final[0],'boss,breaker,brute,brute,fast,fast');assert.equal(r.final[1],9);assert.deepEqual(r.final.slice(2),[true,true,true]);assert.deepEqual(r.lose,[0,3,1]);assert.deepEqual(r.b2rage,[true,4]);assert.deepEqual(r.win,[true,true,false]);assert.deepEqual(r.boss,[true,5]);assert.deepEqual(r.rage,[true,2,600]);assert.deepEqual(r.bk,[1,true]);assert.deepEqual(r.guard2,[true,true]);assert.deepEqual(r.gd,[true]);assert.ok(r.ring1<r.ring0);assert.equal(r.nearW,true);assert.deepEqual(r.morning,[0,true]);assert.equal(r.saved,5);
   assert.deepEqual(errs,[]);await b.close();console.log('hkcraft night: waves, walking, fleeing, fighting, light, trap, watch, morning');
 })().catch(e=>{console.error(e);process.exit(1)});

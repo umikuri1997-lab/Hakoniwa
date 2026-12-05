@@ -67,8 +67,25 @@ const MIME={'.html':'text/html','.js':'text/javascript','.json':'application/jso
     adv();S.st.guardUsed=true;C.run(1);adv();C.run(2);adv();C.run(2);adv();out.gl2=goal();out.guardOn=S.st.guard;
     C.welcome();C.run(1);adv();out.a6=goal();
     near('swing',-3);go();out.a7=[goal(),sp.stage];
-    out.kite0=[S.GOALS[S.st.i].id,document.getElementById('goalH').textContent];C.addItem(C.MATID.eda,3);C.addItem(C.MATID.shina,3);C.run(1);adv();out.kite1=goal();C.addItem(C.MATID.shina,1);C.run(1);adv();out.a8=goal();out.eda=cnt(C.MATID.eda);
-    near('bench',4);go();out.a9=[goal(),sp.stage];out.end=[S.st.i,S.st.ph,S.GOALS.length];
+    out.kite0=[S.GOALS[S.st.i].id,document.getElementById('goalH').textContent];for(let i=0;i<C.inv.length;i++){const q=C.inv[i];if(q&&(q.id===C.MATID.shina||q.id===C.MATID.eda))C.inv[i]=null}F.stTake(C.MATID.shina,999);F.stTake(C.MATID.eda,999);C.addItem(C.MATID.eda,3);C.addItem(C.MATID.shina,3);C.run(1);adv();out.kite1=goal();C.addItem(C.MATID.shina,1);C.run(1);adv();out.a8=goal();out.eda=cnt(C.MATID.eda);
+    near('bench',4);go();out.a9=[goal(),sp.stage];
+    // 5c：ヌシのかけら（あしあと3つ・おしゃべり12）→ 霧 → 花畑 → 最後の夜 → ヌシ様
+    const st5=S.st;adv();out.f0=goal();
+    for(const q of st5.fp){C.pl.x=q[0]+0.5;C.pl.z=q[2]+0.5;C.pl.y=q[1];C.run(1)}
+    C.run(2);adv();C.run(2);adv();out.f1=[goal(),st5.shards];
+    st5.talks=(st5.talks||0)+12;C.run(2);adv();C.run(2);adv();out.f2=[goal(),st5.shards];
+    adv();out.f3=goal();C.setDay(Math.floor(C.daySec/1200)*1200+30);C.run(1);
+    C.setDay((st5.stormDay+1)*1200+200);C.run(2);adv();C.run(2);adv();C.run(2);adv();out.f4=[goal(),st5.kiriSeen,(st5.dry||[]).length>0];
+    adv();out.f5=goal();
+    {const fl='bellf';st5.ch.nushiFlower=fl;adv();for(let i=0;i<5;i++){C.pl.x=st5.sd[i][0]+0.5;C.pl.z=st5.sd[i][2]+0.5;C.pl.y=st5.sd[i][1];C.run(0.6);C.run(0.6)}
+     out.f6=[st5.sdGot.length];for(let i=0;i<5;i++)C.planted.set(Math.floor(sp.x)+i+176*(Math.floor(sp.z)+3),fl);C.run(1);adv();C.run(2);adv();out.f7=goal();}
+    adv();out.f8=[S.st.finalDay!=null,S.st.stump!=null];
+    // 最後の夜：勝つ → かけら → 御神木 → 朝にヌシ様
+    st5.finalDay=Math.floor(C.daySec/1200);st5.finalWon=true;st5.shardAt=[Math.floor(sp.x)+2,Math.floor(sp.y),Math.floor(sp.z)];st5.shardTaken=false;st5.shards=2;C.run(1);adv();C.run(1);
+    C.pl.x=st5.shardAt[0]+0.5;C.pl.z=st5.shardAt[2]+0.5;C.pl.y=st5.shardAt[1];C.run(1);C.run(1);adv();out.f9=[st5.shards,st5.e09];
+    C.pl.x=sp.x;C.pl.z=sp.z+2;C.pl.y=sp.y;C.run(1);out.f10=[st5.setSh];
+    C.setDay((Math.floor(C.daySec/1200)+1)*1200+300);C.run(3);adv();C.run(3);adv();C.run(3);adv();C.run(3);adv();out.f11=[st5.cleared,goal()];
+    out.end=[S.st.i,S.st.ph,S.GOALS.length];
     C.save();return out});
   console.log(JSON.stringify({...o,...r}));
   assert.deepEqual(o.pro,[true,'？？？','']);assert.deepEqual(o.dream,[true,true]);assert.equal(o.dreamOff,true);
@@ -81,8 +98,8 @@ const MIME={'.html':'text/html','.js':'text/javascript','.json':'application/jso
   assert.deepEqual(r.a1,['火のせいれいをむかえよう',0]);assert.equal(r.a2,'燃やさない火');assert.deepEqual(r.a3,['水のせいれいをむかえよう',1]);assert.equal(r.a4,'根まで届く水');
   assert.deepEqual(r.a5,['大きなかげのあとを調べよう',2]);assert.equal(r.kg1[0],null);assert.equal(r.k2,3);assert.equal(r.k3,true);assert.equal(r.k4,'オオカゲから村を守ろう');assert.deepEqual(r.oo,['オオカゲから村を守ろう',true]);assert.equal(r.gl,'こもれびのまもり');assert.equal(r.gl2,'風のせいれいをむかえよう');assert.equal(r.guardOn,true);assert.equal(r.a6,'葉ずれの向こう');assert.deepEqual(r.a7,['空からのながめ',3]);
   assert.equal(r.kite0[0],'kite');assert.equal(r.kite1,'空からのながめ');assert.equal(r.a8,'この木を、御神木に育てよう');assert.equal(r.eda,0);
-  assert.deepEqual(r.a9,['じゆうにあそぼう',4]);assert.deepEqual(r.end,[23,'rest',23]);assert.ok(r.scene>=5);
+  assert.deepEqual(r.a9,['ヌシのかけらをさがそう',4]);assert.equal(r.f0,'ヌシのかけらをさがそう');assert.deepEqual(r.f1,['なかよしの想い',1]);assert.deepEqual(r.f2,['霧のむこうの影',2]);assert.equal(r.f3,'霧のむこうの影');assert.deepEqual(r.f4,['きょうだいの花畑',true,true]);assert.equal(r.f6[0],5);assert.equal(r.f7,'ヌシ様を迎えよう');assert.deepEqual(r.f8,[true,true]);assert.deepEqual(r.f9,[3,1]);assert.deepEqual(r.f10,[3]);assert.deepEqual(r.f11,[true,'ステージクリア！']);assert.deepEqual(r.end,[28,'rest',28]);assert.ok(r.scene>=5);
   // セーブ：もう一度ひらいても、はじまりを やりなおさない
-  await open();const a=await p.evaluate(()=>[CRAFT.story.on,CRAFT.story.st.i,CRAFT.story.goal()]);assert.deepEqual(a,[false,23,'じゆうにあそぼう']);
-  assert.deepEqual(errs,[]);await b.close();console.log('hkcraft story: prologue, dream, intro, 23 goals, gives, save');
+  await open();const a=await p.evaluate(()=>[CRAFT.story.on,CRAFT.story.st.i,CRAFT.story.goal()]);assert.deepEqual(a,[false,28,'ステージクリア！']);
+  assert.deepEqual(errs,[]);await b.close();console.log('hkcraft story: prologue, dream, intro, 28 goals, gives, save');
 })().catch(e=>{console.error(e);process.exit(1)});

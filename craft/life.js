@@ -512,7 +512,7 @@ ACT.guard = {
       if (!mine) a.mo = turn % 3 === 1 ? 'lnod' : 'chatwait';
       return a.t >= TALKSEC;
     },
-    mo: (s, a) => a.mo || 'chatwait', fm: (s, a) => a.mo === 'talkjoy' ? 'hap' : null, end(s, a) { if (a.t >= TALKSEC) s.fun = Math.min(100, s.fun + GAIN.talk); },
+    mo: (s, a) => a.mo || 'chatwait', fm: (s, a) => a.mo === 'talkjoy' ? 'hap' : null, end(s, a) { if (a.t >= TALKSEC) { s.fun = Math.min(100, s.fun + GAIN.talk); if (a.lead && c.onTalk) c.onTalk(); } },
   };
   // 雨：水のせいれいは、ばんざいしてよろこぶ。木と風のせいれいは、頭に葉っぱ
   ACT.rainjoy = {do: (s, a) => a.t >= RAINJOYSEC || c.rainK() < 0.5, mo: () => 'banzai', fm: () => 'hap', end(s, a) { s.fun = Math.min(100, s.fun + GAIN.rainjoy); }};
