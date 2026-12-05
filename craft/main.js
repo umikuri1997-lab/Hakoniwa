@@ -5,6 +5,7 @@ import {LOOK, BLKU, blockMaterial, makeWater, makeSky, makePost} from './gfx.js'
 import {makeTrees, TREEKIND} from './trees.js';
 import {makeFx} from './fx.js';
 import {makeLife} from './life.js';
+import {shapeQuads, shapeBoxes} from './shape.js';
 import {makeRain} from './rain.js';
 import {makeFurn, FURN, LOOM, ORDERMAX, FURNCAT} from './furn.js';
 import {Spirits} from '../js/3d/spirits.js';
@@ -48,7 +49,19 @@ const BL = [
   {n: '木の壁', all: 'hwall', t: 0.8},
   {n: '丸太の壁', all: 'logwall', t: 1.2},
   {n: 'しっくいの壁', all: 'plaster', t: 1},
-  {n: 'よぞらの壁', all: 'yozora', t: 1},   // 木・しげみの幹（見えないブロック。形は trees.js のオブジェクト）
+  {n: 'よぞらの壁', all: 'yozora', t: 1},
+  // 形のブロック（shape.js）。shape＝形の名前。マスいっぱいの箱ではない。alt＝ドアの絵の右がわ
+  {n: '柵', all: 'planks', t: 0.6, shape: 'fence', cut: true},
+  {n: '柵のドア', all: 'planks', t: 0.6, shape: 'gate', cut: true},
+  {n: 'ドア', all: 'door', t: 0.6, shape: 'door', cut: true},
+  {n: 'よぞらのドア', all: 'door', t: 0.6, shape: 'door', alt: 1, cut: true},
+  {n: '窓', all: 'planks', tex2: ['glass'], t: 0.5, shape: 'pane', cut: true},
+  {n: '木のハシゴ', all: 'planks', t: 0.4, shape: 'ladder', cut: true},
+  {n: '木の階段', all: 'planks', t: 0.8, shape: 'stairs', cut: true},
+  {n: '土の坂', all: 'dirt', t: 0.6, shape: 'slope', cut: true},
+  {n: '木の橋', all: 'planks', t: 0.6, shape: 'plank', cut: true},
+  {n: '花壇のふち', all: 'log', t: 0.4, shape: 'edge', cut: true},
+  // 木・しげみの幹（見えないブロック。形は trees.js のオブジェクト）
   // ここから、ブロックでない物（世界には置かない）：item＝素材の名前（はこにわぐらしの MATN）、furn＝家具（furn.js の FURN）
   {n: '枝', item: 'eda'},
   {n: 'しなやかな草', item: 'shina'},
@@ -57,7 +70,7 @@ const BL = [
   {n: '布', item: 'nuno'},
   ...Object.keys(FURN).filter(k => !FURN[k].fixed).map(k => ({n: FURN[k].n, furn: k})),
 ];
-const WOODPATH = 19, HWALL = 20, LOGWALL = 21, PLASTER = 22, YOZORA = 23;
+const WOODPATH = 19, HWALL = 20, LOGWALL = 21, PLASTER = 22, YOZORA = 23, FENCE = 24, GATE = 25, DOOR = 26, YDOOR = 27, PANE = 28, LADDER = 29, STAIRS = 30, SLOPE = 31, BRIDGE = 32, BEDGE = 33;
 const GRASS = 1, DIRT = 2, STONE = 3, GRAVEL = 5, PATH = 6, DRY = 7, LOG = 9, LEAF = 10, WATER = 15, TRUNK = 16, SAND = 17, SNOW = 18;
 // 素材の名前 → もちものの番号（丸太＝木材・石＝石材として数える。持ち主がえらんだ）
 const MATID = {wood: LOG, stone: STONE, ...Object.fromEntries(BL.map((b, i) => b && b.item ? [b.item, i] : null).filter(Boolean))};
@@ -78,6 +91,16 @@ const RECIPES = [
   {in: [[LOG, 5]], out: [LOGWALL, 10]},
   {in: [[LOG, 3], [STONE, 2]], out: [PLASTER, 10]},
   {in: [[LOG, 3], [STONE, 2]], out: [YOZORA, 10]},
+  {in: [[LOG, 5]], out: [FENCE, 10]},
+  {in: [[LOG, 3]], out: [GATE, 1]},
+  {in: [[LOG, 2]], out: [DOOR, 1]},
+  {in: [[LOG, 3]], out: [YDOOR, 1]},
+  {in: [[LOG, 2]], out: [PANE, 1]},
+  {in: [[LOG, 8]], out: [LADDER, 1]},
+  {in: [[LOG, 25]], out: [STAIRS, 1]},
+  {in: [[STONE, 20]], out: [SLOPE, 1]},
+  {in: [[LOG, 4]], out: [BRIDGE, 1]},
+  {in: [[LOG, 1]], out: [BEDGE, 10]},
   {in: [[LOG, FURN.wbench.mat.wood], [STONE, FURN.wbench.mat.stone]], out: [FURNID.wbench, 1]},   // 作業台は、どこでも作れる（ほかの家具は作業台で）
 ];
 const opaque = id => id > 0 && !BL[id].cut && !BL[id].water && !BL[id].tree;
@@ -207,17 +230,18 @@ function plantTrunks() {
 
 // ---- セーブ（はじめの世界の種と、かえたブロックだけ） ----
 let seed = 1, edits = {}, saveT = 0, furnSave = null;
+let smeta = {};                          // 形のブロックの向き・ひらき：マスの番号 → 下2ビット＝向き・4＝ひらいている・8＝ドアの上
 function load() {
   try {
     const d = JSON.parse(localStorage.getItem(SAVEKEY) || 'null');
-    if (d && d.seed) { seed = d.seed; furnSave = d.furn || null; edits = d.edits || {}; cutTrees = new Map(d.cut || []); for (const [k, t] of d.mow || []) mowedM.set(k, t); for (const [k, t] of d.ber || []) picked.set(k, t); return d; }
+    if (d && d.seed) { seed = d.seed; furnSave = d.furn || null; edits = d.edits || {}; smeta = d.sm || {}; cutTrees = new Map(d.cut || []); for (const [k, t] of d.mow || []) mowedM.set(k, t); for (const [k, t] of d.ber || []) picked.set(k, t); return d; }
   } catch (e) { /* こわれたセーブは使わない */ }
   seed = 1 + Math.floor(Math.random() * 1e6); edits = {};
   return null;
 }
 function save() {
   saveT = 0;
-  try { localStorage.setItem(SAVEKEY, JSON.stringify({seed, edits, cut: [...cutTrees], mow: [...mowedM], ber: [...picked], furn: furn && furn.dump(), cnt: life && life.cnt, p: [pl.x, pl.y, pl.z, yaw, pitch], inv, daySec})); } catch (e) { /* いっぱいのときは、のこせない */ }
+  try { localStorage.setItem(SAVEKEY, JSON.stringify({seed, edits, sm: smeta, cut: [...cutTrees], mow: [...mowedM], ber: [...picked], furn: furn && furn.dump(), cnt: life && life.cnt, p: [pl.x, pl.y, pl.z, yaw, pitch], inv, daySec})); } catch (e) { /* いっぱいのときは、のこせない */ }
 }
 
 
@@ -240,8 +264,8 @@ const SAMPLES = {
   chop: ['1d86cabda1', '676cf2fa6d', 'a8dd704564'], treefall: ['9d8376a84b'], splash: ['05adadaa1c'], joyc: ['658e945ea5'], rain: ['7178ec736f'],
 };
 // ブロックの材質（ほる・置く音）と、上を歩く足音
-const BMAT = {1: 'tsoil', 2: 'tsoil', 3: 'tstone', 4: 'tstone', 5: 'tsoil', 6: 'tsoil', 7: 'tsoil', 8: 'twood', 9: 'twood', 10: 'tgrass', 11: 'tstone', 12: 'tstone', 13: 'twood', 14: 'tcloth', 17: 'tsoil', 18: 'tsoil'};
-const BFOOT = {1: 'fgrass', 2: 'fsoil', 3: 'fstone', 4: 'fstone', 5: 'fsoil', 6: 'fsoil', 7: 'fsoil', 8: 'fwood', 9: 'fwood', 10: 'fgrass', 11: 'fstone', 12: 'fstone', 13: 'fwood', 14: 'fcloth', 17: 'fsoil', 18: 'fsoil'};
+const BMAT = {19: 'twood', 20: 'twood', 21: 'twood', 22: 'tstone', 23: 'tstone', 24: 'twood', 25: 'twood', 26: 'twood', 27: 'twood', 28: 'twood', 29: 'twood', 30: 'twood', 31: 'tsoil', 32: 'twood', 33: 'twood', 1: 'tsoil', 2: 'tsoil', 3: 'tstone', 4: 'tstone', 5: 'tsoil', 6: 'tsoil', 7: 'tsoil', 8: 'twood', 9: 'twood', 10: 'tgrass', 11: 'tstone', 12: 'tstone', 13: 'twood', 14: 'tcloth', 17: 'tsoil', 18: 'tsoil'};
+const BFOOT = {19: 'fwood', 20: 'fwood', 21: 'fwood', 22: 'fstone', 23: 'fstone', 24: 'fwood', 25: 'fwood', 26: 'fwood', 27: 'fwood', 28: 'fwood', 29: 'fwood', 30: 'fwood', 31: 'fsoil', 32: 'fwood', 33: 'fwood', 1: 'fgrass', 2: 'fsoil', 3: 'fstone', 4: 'fstone', 5: 'fsoil', 6: 'fsoil', 7: 'fsoil', 8: 'fwood', 9: 'fwood', 10: 'fgrass', 11: 'fstone', 12: 'fstone', 13: 'fwood', 14: 'fcloth', 17: 'fsoil', 18: 'fsoil'};
 const FOOTSTEP = 1.6;                    // 何ブロック歩くごとに足音
 const FOOTVOL = 0.3;                     // 自分の足音の大きさ
 const HITMS = 250;                       // ほっているあいだ、たたく音の間（ミリ秒）
@@ -397,7 +421,7 @@ function applyDay(under, now) {
   return h;
 }
 
-const texNames = [...new Set(BL.slice(1).filter(b => !b.tree && !b.item && !b.furn).flatMap(b => b.all ? [b.all] : [b.top, b.side, b.bot]))];
+const texNames = [...new Set(BL.slice(1).filter(b => !b.tree && !b.item && !b.furn).flatMap(b => [...(b.all ? [b.all] : [b.top, b.side, b.bot]), ...(b.tex2 || [])]))];
 const TEXPX = 128;                        // 1ブロックの絵の大きさ（px。tools/craft/make_tex.py と同じ）
 const tex = {}, mats = {};
 let water = null, trees = null, fx = null, furn = null;
@@ -416,7 +440,8 @@ function loadTex() {
 function matFor(n) {
   if (mats[n]) return mats[n];
   if (n === 'water') { water = makeWater(tex.water); return (mats[n] = water.mat); }
-  return (mats[n] = blockMaterial({map: tex[n], vertexColors: true, alphaTest: n === 'leaves' ? 0.5 : 0}));
+  if (n === 'glass') { const m = blockMaterial({map: tex[n], vertexColors: true, transparent: true, depthWrite: false}); m.shadowSide = THREE.FrontSide; return (mats[n] = m); }
+  return (mats[n] = blockMaterial({map: tex[n], vertexColors: true, alphaTest: n === 'leaves' || n === 'door' ? 0.5 : 0}));
 }
 
 // 面：dir＝向き、c＝4つの角（三角は 0,1,2 と 2,1,3）。u・v は絵の向き（世界の座標から）
@@ -439,6 +464,32 @@ function showFace(id, nb) {
   return !opaque(nb);
 }
 
+// 形のブロックの面：箱ごとの面を、マスの場所に置く（角の暗さ・ベベルはなし。空の見えかたの暗さだけ）
+const connects = (x, y, z, dx, dz) => { const nb = get(x + dx, y, z + dz); return !!nb && (opaque(nb) || ['fence', 'edge', 'gate'].includes(BL[nb].shape)); };
+const shapeOf = (x, y, z) => { const id = get(x, y, z), m = smeta[idx(x, y, z)] || 0; return {id, kind: BL[id].shape, o: {r: m & 3, open: !!(m & 4), top: !!(m & 8), alt: !!BL[id].alt, conn: (dx, dz) => connects(x, y, z, dx, dz)}}; };
+function emitShape(buf, x, y, z, id, open) {
+  const sh = shapeOf(x, y, z);
+  let sky = 1;
+  if (!open(x, y, z)) { let n = 0; for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) n += open(x + dx, y, z + dz); sky = COVER.dark + n * COVER.side; }
+  for (const q of shapeQuads(sh.kind, sh.o)) {
+    if (q.cull && opaque(get(x + q.cull[0], y + q.cull[1], z + q.cull[2]))) continue;
+    const tn = q.t || BL[id].all;
+    const o = buf[tn] || (buf[tn] = {p: [], n: [], u: [], c: [], i: [], q: [], e: [], w: []});
+    const base = o.p.length / 3, n = q.n, an = [Math.abs(n[0]), Math.abs(n[1]), Math.abs(n[2])];
+    q.p.forEach((c, k) => {
+      const px = x + c[0], py = y + c[1], pz = z + c[2];
+      o.p.push(px, py, pz); o.n.push(n[0], n[1], n[2]);
+      if (q.uv) o.u.push(q.uv[k][0], q.uv[k][1]);
+      else if (an[0] >= an[1] && an[0] >= an[2]) o.u.push(n[0] > 0 ? -pz : pz, py);
+      else if (an[1] >= an[2]) o.u.push(px, n[1] > 0 ? -pz : pz);
+      else o.u.push(n[2] > 0 ? px : -px, py);
+      o.q.push(k & 1, k >> 1, 0); o.e.push(0, 0, 0, 0);
+      o.c.push(sky, sky, sky);
+    });
+    o.i.push(base, base + 1, base + 2, base + 2, base + 1, base + 3);
+  }
+}
+
 const NC = W / CH;
 const OCEAN_FAR = 500;                  // 島の外の海を、世界のはしからどこまでひろげるか（ブロック）
 const chunks = [];                      // [cx+cz*NC] = Group
@@ -455,6 +506,7 @@ function buildChunk(cx, cz) {
     const id = world[idx(x, y, z)];
     if (!id || id === TRUNK) continue;
     const b = BL[id];
+    if (b.shape) { emitShape(buf, x, y, z, id, open); continue; }
     const lowTop = b.water && get(x, y + 1, z) !== WATER;
     for (const f of FACES) {
       const nx = x + f.d[0], ny = y + f.d[1], nz = z + f.d[2];
@@ -515,16 +567,20 @@ function buildChunk(cx, cz) {
     if (tn === 'water') geo.setAttribute('aW', new THREE.Float32BufferAttribute(o.w, 2));
     else { geo.setAttribute('aQ', new THREE.Float32BufferAttribute(o.q, 3)); geo.setAttribute('aEdge', new THREE.Float32BufferAttribute(o.e, 4)); }
     const m = new THREE.Mesh(geo, matFor(tn));
-    if (tn === 'water') m.renderOrder = 1; else { m.castShadow = true; m.receiveShadow = true; }
+    if (tn === 'water') m.renderOrder = 1; else if (tn === 'glass') m.renderOrder = 2; else { m.castShadow = true; m.receiveShadow = true; }
     g.add(m);
   }
   chunks[key] = g;
   scene.add(g);
   if (trees) trees.buildDecor(cx, cz, seed, qual === 'lo');
 }
-function setBlock(x, y, z, id) {
-  world[idx(x, y, z)] = id;
-  edits[idx(x, y, z)] = id;
+function setBlock(x, y, z, id, m) {
+  const was = get(x, y, z), i = idx(x, y, z), wasM = smeta[i] || 0;
+  world[i] = id;
+  edits[i] = id;
+  if (m) smeta[i] = m; else delete smeta[i];
+  // ドアは、上と下の2マス：かたほうがなくなれば、もうかたほうも
+  if (BL[was] && BL[was].shape === 'door' && id !== was) { const d = wasM & 8 ? -1 : 1, j = idx(x, y + d, z); if (inW(x, y + d, z) && world[j] === was) setBlock(x, y + d, z, 0); }
   const cx = Math.floor(x / CH), cz = Math.floor(z / CH);
   const todo = new Set([cx + ',' + cz]);
   // さかいのブロックは、となりの区画の面・角の暗さもかわる
@@ -563,21 +619,35 @@ function spawn() {
   const {x, z} = startCell();
   pl.x = x + 0.5; pl.z = z + 0.5; pl.y = topY(x, z) + 1; pl.vx = pl.vy = pl.vz = 0;
 }
-function hitsAt(x, y, z, r = PW, h = PH) {
+// (x,y,z) に、体（はんけい r・高さ h）を おいたとき、ぶつかる物のいちばん上の高さ。ぶつからなければ -1。sp＝せいれい（ドア・柵のドアは通れる）
+function hitTop(x, y, z, r = PW, h = PH, sp = false) {
   const x0 = Math.floor(x - r), x1 = Math.floor(x + r), y0 = Math.floor(y), y1 = Math.floor(y + h - 0.001), z0 = Math.floor(z - r), z1 = Math.floor(z + r);
+  let top = -1;
   for (let Y = y0; Y <= y1; Y++) for (let Z = z0; Z <= z1; Z++) for (let X = x0; X <= x1; X++) {
-    if (X < 0 || Z < 0 || X >= W || Z >= W) return true;
-    if (solid(get(X, Y, Z))) return true;
+    if (X < 0 || Z < 0 || X >= W || Z >= W) return Infinity;
+    const id = get(X, Y, Z);
+    if (id && BL[id].shape) {
+      const k = BL[id].shape;
+      if (sp && (k === 'door' || k === 'gate')) continue;
+      const sh = shapeOf(X, Y, Z);
+      for (const b of shapeBoxes(k, sh.o)) if (x + r > X + b[0] && x - r < X + b[3] && y + h > Y + b[1] && y < Y + b[4] && z + r > Z + b[2] && z - r < Z + b[5]) top = Math.max(top, Y + b[4]);
+      continue;
+    }
+    if (solid(id)) { top = Math.max(top, Y + 1); continue; }
     const f = furn && furn.furnAt(X, Y, Z);   // 家具：その高さまで
-    if (f && y < Y + furn.height(f.id) && y + h > Y) return true;
+    if (f && y < Y + furn.height(f.id) && y + h > Y) top = Math.max(top, Y + furn.height(f.id));
   }
-  return false;
+  return top;
 }
+const hitsAt = (x, y, z, r, h, sp) => hitTop(x, y, z, r, h, sp) >= 0;
+// 落ちた先の足もとの高さ（ふつうのブロックなら 次のマスの上。階段・坂・家具なら、その高さ）
+const landY = (x, y, z, r = PW, h = PH) => { const t = hitTop(x, y, z, r, h); return (t === Infinity ? Math.floor(y) + 1 : t) + 1e-4; };
 const inWater = () => get(Math.floor(pl.x), Math.floor(pl.y + 0.4), Math.floor(pl.z)) === WATER;
 
 const keys = {};
-let stepD = 0, wasWet = false, landDip = 0, bobAmt = 0;   // 足音までの道のり・水の中だったか・着地のしずみ・歩きのゆれの大きさ
+let stepD = 0, wasWet = false, landDip = 0, bobAmt = 0, stepLag = 0;   // stepLag：段をのぼったとき、目の高さが少しおくれてついてくる分   // 足音までの道のり・水の中だったか・着地のしずみ・歩きのゆれの大きさ
 const DIVE_PITCH = -0.45;                 // 水面で、これより下を向いて進むと、もぐる（ラジアン）
+const STEPH = 0.51, LADDERV = 2.6;       // のぼれる段の高さ（ブロック）・はしごをのぼる速さ
 const BOB = 0.04;                        // 歩くときの目のゆれ（ブロック）
 const mv = {x: 0, z: 0};               // スティック（-1〜1）
 let jumpHeld = false;
@@ -605,19 +675,27 @@ function step(dt) {
   } else {
     pl.vy -= GRAV * dt; pl.vy = Math.max(pl.vy, -40);
     if (jump && pl.ground) pl.vy = JUMPV;
+    // はしご：前へ（上を向いていれば上へ・下を向いていれば下へ）。なにもしないと、つかまったまま
+    const lad = [0.2, 0.9].some(k => { const id = get(Math.floor(pl.x), Math.floor(pl.y + k), Math.floor(pl.z)); return id && BL[id].shape === 'ladder'; });
+    if (lad) pl.vy = jump ? LADDERV : fz > 0.1 ? (pitch > -0.3 ? LADDERV : -LADDERV) : fz < -0.1 ? -LADDERV : 0;
   }
   // 軸ごとに動かして、ぶつかったら止める
   const wasGround = pl.ground, fallV = pl.vy, x0 = pl.x, z0 = pl.z;
+  // 半ブロックまでの段（階段・坂・橋・低い家具）は、そのまま のぼる
+  const stepUp = (x, z) => {
+    if (!pl.ground || wet || hitsAt(x, pl.y + STEPH, z) || hitsAt(pl.x, pl.y + STEPH, pl.z)) return false;
+    pl.y += STEPH; stepLag = Math.min(STEPH * 1.2, stepLag + STEPH); return true;
+  };
   let nx = pl.x + pl.vx * dt;
-  if (hitsAt(nx, pl.y, pl.z)) { nx = pl.x; pl.vx = 0; }
+  if (hitsAt(nx, pl.y, pl.z) && !stepUp(nx, pl.z)) { nx = pl.x; pl.vx = 0; }
   pl.x = nx;
   let nz = pl.z + pl.vz * dt;
-  if (hitsAt(pl.x, pl.y, nz)) { nz = pl.z; pl.vz = 0; }
+  if (hitsAt(pl.x, pl.y, nz) && !stepUp(pl.x, nz)) { nz = pl.z; pl.vz = 0; }
   pl.z = nz;
   let ny = pl.y + pl.vy * dt;
   pl.ground = false;
   if (hitsAt(pl.x, ny, pl.z)) {
-    if (pl.vy < 0) { ny = Math.floor(ny) + 1; pl.ground = true; if (hitsAt(pl.x, ny, pl.z)) ny = pl.y; }
+    if (pl.vy < 0) { ny = landY(pl.x, ny, pl.z); pl.ground = true; if (hitsAt(pl.x, ny, pl.z)) ny = pl.y; }
     else ny = pl.y;
     pl.vy = 0;
   }
@@ -754,6 +832,7 @@ function place() {
   if (!aim) return;
   if (aim.furn && FURN[aim.furn.id].ui) { openFurn(aim.furn); return; }   // 作業台・箱など：画面をひらく
   if (aim.weed) return;
+  if (toggleShape(aim.x, aim.y, aim.z)) return;   // ドア・柵のドアは、さわるとひらく・しまる
   const x = aim.x + aim.n[0], y = aim.y + aim.n[1], z = aim.z + aim.n[2];
   if (!inW(x, y, z)) return;
   const cur = get(x, y, z);
@@ -763,6 +842,7 @@ function place() {
   const id = it.id;
   if (BL[id].item) return;                // 素材は置けない
   if (BL[id].furn) { putFurn(BL[id].furn, x, y, z, it); return; }
+  if (BL[id].shape) { putShape(id, x, y, z, it); return; }
   if (solid(id)) {
     // 自分の体に重なる所には置かない
     if (x + 1 > pl.x - PW && x < pl.x + PW && z + 1 > pl.z - PW && z < pl.z + PW && y + 1 > pl.y && y < pl.y + PH) return;
@@ -770,6 +850,46 @@ function place() {
   }
   setBlock(x, y, z, id);
   sndPut(BMAT[id]);
+  fx.placeBlock(id, x, y, z); fx.hand.place();
+  if (--it.n <= 0) inv[sel] = null;
+  drawBar();
+}
+// 形のブロック：ドア・柵のドアをひらく／しめる（ドアは上と下の2マスいっしょに）
+function toggleShape(x, y, z) {
+  const id = get(x, y, z), k = id && BL[id].shape;
+  if (k !== 'door' && k !== 'gate') return false;
+  const i = idx(x, y, z), m = (smeta[i] || 0) ^ 4;
+  const flip = (X, Y, Z) => { const j = idx(X, Y, Z); smeta[j] = ((smeta[j] || 0) & ~4) | (m & 4); };
+  flip(x, y, z);
+  if (k === 'door') { const Y = (m & 8) ? y - 1 : y + 1; if (get(x, Y, z) === id) flip(x, Y, z); }
+  // かたちが かわるので、まわりを作りなおす（ひらいた所に体があっても、はまらない：ひらくと すきまが ふえるだけ）
+  setBlock(x, y, z, id, smeta[i]);
+  playU(m & 4 ? 'twood' : 'twood', 0.5, m & 4 ? 1.1 : 0.85); saveT = saveT || 1;
+  return true;
+}
+const facing = (x, z) => { const a = Math.atan2(pl.x - (x + 0.5), pl.z - (z + 0.5)); return ((Math.round(a / (Math.PI / 2)) % 4) + 4) % 4; };   // 正面がこちらを向く向き（0 南・1 東・2 北・3 西）
+// 形のブロックを置く。向き：階段・坂は自分のほうが正面（のぼる先が向こう）・ドア・窓・柵のドアは、両がわの壁にそろえる・はしごは、かべにはる
+function putShape(id, x, y, z, it) {
+  const k = BL[id].shape;
+  if (hitsBody(x, y, z)) return;
+  let r = facing(x, z);
+  const wall = (dx, dz) => connects(x, y, z, dx, dz);
+  if (k === 'door' || k === 'gate' || k === 'pane') {
+    const ew = wall(1, 0) && wall(-1, 0), ns = wall(0, 1) && wall(0, -1);
+    if (ew && !ns) r = r % 2 ? 0 : r; else if (ns && !ew) r = r % 2 ? r : 1;
+  } else if (k === 'ladder') {
+    if (aim.n[1]) r = r; else r = aim.n[2] > 0 ? 0 : aim.n[0] > 0 ? 1 : aim.n[2] < 0 ? 2 : 3;
+    const back = [[0, -1], [-1, 0], [0, 1], [1, 0]][r];   // うしろ（かべ）の向き
+    if (!solid(get(x + back[0], y, z + back[1])) || BL[get(x + back[0], y, z + back[1])].shape) { toast('はしごは、かべにかけます'); return; }
+  } else if (k === 'fence' || k === 'edge' || k === 'plank') r = 0;
+  let m = r;
+  if (k === 'door') {
+    if (get(x, y + 1, z) || !inW(x, y + 1, z) || hitsBody(x, y + 1, z)) { toast('ドアには、2ブロックぶんの高さがいります'); return; }
+    if (!solid(get(x, y - 1, z))) { toast('ドアは、下に地面がいります'); return; }
+    setBlock(x, y + 1, z, id, r | 8);
+  }
+  setBlock(x, y, z, id, m);
+  sndPut('twood');
   fx.placeBlock(id, x, y, z); fx.hand.place();
   if (--it.n <= 0) inv[sel] = null;
   drawBar();
@@ -905,11 +1025,33 @@ function craft(r) {
   saveT = saveT || 1;
   return 'ok';
 }
+// 形のブロックの3Dの形（アイコン・落ちた物）。ドアは上と下の2マス
+function shapeModel(id) {
+  const b = BL[id], g = new THREE.Group(), parts = b.shape === 'door' ? [{top: false}, {top: true}] : [{}];
+  const by = {};
+  parts.forEach((p, n) => { for (const q of shapeQuads(b.shape, {r: 0, open: false, top: p.top, alt: !!b.alt, conn: (dx) => !!dx})) { const t = q.t || b.all; (by[t] = by[t] || []).push([q, n]); } });
+  for (const t in by) {
+    const P = [], N = [], U = [], I = [];
+    for (const [q, n] of by[t]) {
+      const base = P.length / 3, an = q.n.map(Math.abs);
+      q.p.forEach((c, k) => {
+        P.push(c[0], c[1] + n, c[2]); N.push(...q.n);
+        if (q.uv) U.push(q.uv[k][0], q.uv[k][1] + 0); else if (an[0] >= an[1] && an[0] >= an[2]) U.push(q.n[0] > 0 ? -c[2] : c[2], c[1] + n); else if (an[1] >= an[2]) U.push(c[0], q.n[1] > 0 ? -c[2] : c[2]); else U.push(q.n[2] > 0 ? c[0] : -c[0], c[1] + n);
+      });
+      I.push(base, base + 1, base + 2, base + 2, base + 1, base + 3);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); geo.setIndex(I);
+    g.add(new THREE.Mesh(geo, new THREE.MeshLambertMaterial({map: tex[t], transparent: t === 'glass', alphaTest: t === 'door' ? 0.5 : 0, side: THREE.DoubleSide})));
+  }
+  g.position.set(-0.5, 0, -0.5); const w = new THREE.Group(); w.add(g); return w;
+}
 const iconCache = {};
 function icon(id) {
   if (iconCache[id]) return iconCache[id];
   const b = BL[id];
   if (isThing(id)) return (iconCache[id] = furn.iconOf(furn.itemModel(b.item || b.furn)));   // 素材・家具：3Dの形から
+  if (b.shape) return (iconCache[id] = furn.iconOf(shapeModel(id)));
   const c = document.createElement('canvas');
   c.width = c.height = 72;
   const g = c.getContext('2d');
@@ -1289,9 +1431,9 @@ function frame(now) {
   }
   // 目：歩くとゆれる・着地でしずむ・こわしたときにゆれる
   const moving = Math.min(1, Math.hypot(pl.vx, pl.vz) / WALK) * (pl.ground ? 1 : 0);
-  bobAmt += (moving - bobAmt) * Math.min(1, el * 8); landDip *= Math.exp(-el * 9); shake = Math.max(0, shake - el);
+  bobAmt += (moving - bobAmt) * Math.min(1, el * 8); landDip *= Math.exp(-el * 9); stepLag *= Math.exp(-el * 12); shake = Math.max(0, shake - el);
   const bob = Math.abs(Math.sin(stepD / FOOTSTEP * Math.PI)) * BOB * bobAmt, sk = shake > 0 ? shake * 0.25 : 0;
-  camera.position.set(pl.x + (Math.random() - 0.5) * sk, pl.y + EYE + bob - landDip + (Math.random() - 0.5) * sk, pl.z + (Math.random() - 0.5) * sk);
+  camera.position.set(pl.x + (Math.random() - 0.5) * sk, pl.y + EYE + bob - landDip - stepLag + (Math.random() - 0.5) * sk, pl.z + (Math.random() - 0.5) * sk);
   camera.rotation.set(pitch, yaw, 0);
   aim = paused ? null : ray();
   spAim = paused ? null : spRay(aim);
@@ -1340,7 +1482,7 @@ async function boot() {
   await loadTex();
   rain = makeRain(scene);
   trees = await makeTrees({scene, get, solid, hash, fbm, W, H, CH, mowed, shadowDirty: () => { renderer.shadowMap.needsUpdate = true; }});
-  fx = makeFx({scene, camera, get, solid, tex, BL, pickup, viewH: () => renderer.domElement.height, thing: id => isThing(id) ? furn.itemModel(BL[id].item || BL[id].furn) : null});
+  fx = makeFx({scene, camera, get, solid, tex, BL, pickup, viewH: () => renderer.domElement.height, thing: id => isThing(id) ? furn.itemModel(BL[id].item || BL[id].furn) : BL[id].shape ? shapeModel(id) : null});
   furn = makeFurn({scene, renderer, get, solid, WATER, plants: trees.plants, save: () => { saveT = saveT || 1; }, give: (id, n) => { const l = addItem(+id, n); drawBar(); return l; }, hasEl: el => sps.some(s => s.el === el)});
   await furn.load();
   furn.restore(furnSave);
@@ -1375,7 +1517,8 @@ async function boot() {
       if (inW(x, y, z) && furn.canPut('matyard', x, y, z, 0) && !treeAt.has(idx(x, y, z))) { furn.add('matyard', x, y, z, 0); done = true; }
     }
   }
-  life = makeLife({get, solid, inW, topY, hitsAt, W, H, GRAV, ID: {WATER, STONE, GRASS, TRUNK}, home: () => ({x: home.x + 0.5, z: home.z + 0.5}), spirits, spH: () => spH,
+  const SPSHAPE = ['door', 'gate', 'ladder'];   // せいれいが通れる形（ドアは、せいれいがあける）
+  life = makeLife({get, solid: id => solid(id) && !(BL[id].shape && SPSHAPE.includes(BL[id].shape)), stand: id => solid(id) && !(BL[id].shape && ['fence', 'edge', 'gate', 'door', 'pane', 'ladder'].includes(BL[id].shape)), inW, topY, hitsAt: (x, y, z, r, h) => hitsAt(x, y, z, r, h, true), landY: (x, y, z) => landY(x, y, z, SP_R, spH), W, H, GRAV, ID: {WATER, STONE, GRASS, TRUNK}, home: () => ({x: home.x + 0.5, z: home.z + 0.5}), spirits, spH: () => spH,
     trees, treeList, TREEKIND, cut: cutTrees, picked, fellTree, setBlock, fx, sfx: playU, pl, hour: () => hourAt(daySec), time: () => daySec, day: dayNo,
     dh: () => ((hourAt(daySec + DT) - hourAt(daySec)) + 24) % 24, rainK: () => wx.rain, decorAt, mow, mowed, save: () => { saveT = saveT || 1; }, camera, bubbles: $('bubbles'),
     furn, MAT: MATID, orderDone,
@@ -1385,7 +1528,7 @@ async function boot() {
   if (d && d.cnt) Object.assign(life.cnt, d.cnt);
   resize();
   drawBar();
-  window.CRAFT = {weedAt, furn, FURN, FURNID, MATID, openFurn, order, makeSelf, place, setSel: i => { sel = i; drawBar(); }, aim: () => aim, frameAim: () => { aim = ray(); return aim; }, get daySec() { return daySec; }, get snd() { return Object.fromEntries(Object.entries(SBUF).map(([k, v]) => [k, v.filter(Boolean).length])); }, hourAt, setDay: v => { daySec = v; }, get, setBlock, pl, ray, chunks, world, look, get inv() { return inv; }, addItem, pickup, craft, RECIPES, dbg: {scene, sun, renderer, camera, hemi, post}, treeList, get fx() { return fx; }, fellTree, dig: v => { digging = v; }, get sps() { return sps; }, life, wx, cut: cutTrees, setWx: k => { wxForce = k; }, regrow, mowed, picked, spRay, setView: (y, p) => { yaw = y; pitch = p; }, get spH() { return spH; }, spTap, run: sec => { for (let t = 0; t < sec; t += DT) { step(DT); life.step(DT); daySec += DT; wxStep(DT); if ((growT -= DT) <= 0) { growT = 2; regrow(); } } }, digAt: (x, y, z) => { const got = get(x, y, z); setBlock(x, y, z, 0); addItem(BL[got].drop || got, 1); drawBar(); }};   // たしかめ用
+  window.CRAFT = {icon, putShape, toggleShape, save, hitsSp: (x, y, z) => hitsAt(x, y, z, SP_R, spH, true), walkTo: (tx, tz, sec) => { yaw = Math.atan2(-(tx - pl.x), -(tz - pl.z)); keys.KeyW = true; window.CRAFT.run(sec); keys.KeyW = false; }, holdFwd: sec => { keys.KeyW = true; window.CRAFT.run(sec); keys.KeyW = false; }, weedAt, furn, FURN, FURNID, MATID, openFurn, order, makeSelf, place, setSel: i => { sel = i; drawBar(); }, aim: () => aim, frameAim: () => { aim = ray(); return aim; }, get daySec() { return daySec; }, get snd() { return Object.fromEntries(Object.entries(SBUF).map(([k, v]) => [k, v.filter(Boolean).length])); }, hourAt, setDay: v => { daySec = v; }, get, setBlock, pl, ray, chunks, world, look, get inv() { return inv; }, addItem, pickup, craft, RECIPES, dbg: {scene, sun, renderer, camera, hemi, post}, treeList, get fx() { return fx; }, fellTree, dig: v => { digging = v; }, get sps() { return sps; }, life, wx, cut: cutTrees, setWx: k => { wxForce = k; }, regrow, mowed, picked, spRay, setView: (y, p) => { yaw = y; pitch = p; }, get spH() { return spH; }, spTap, run: sec => { for (let t = 0; t < sec; t += DT) { step(DT); life.step(DT); daySec += DT; wxStep(DT); if ((growT -= DT) <= 0) { growT = 2; regrow(); } } }, digAt: (x, y, z) => { const got = get(x, y, z); setBlock(x, y, z, 0); addItem(BL[got].drop || got, 1); drawBar(); }};   // たしかめ用
   requestAnimationFrame(frame);
 }
 boot().catch(showErr);

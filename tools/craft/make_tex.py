@@ -268,4 +268,33 @@ save(pl * (1 + 0.04 * (noise(48, 36) - 0.5))[..., None], 'plaster')
 sk = ramp(norm(yy + 30 * fbm(3, 37, 3)) * 0.8 + 0.1, [(24, 30, 70), (38, 48, 98), (58, 66, 124)])
 st = ss(0.93, 0.97, noise(48, 38)) + 0.6 * ss(0.96, 0.99, noise(96, 39))
 save(np.clip(sk + st[..., None] * np.array([210, 200, 150], np.float32), 0, 255), 'yozora')
+
+# ドア：1まいの絵の左はんぶん（128px×256px）が木のドア、右はんぶんが よぞらのドア（ダークチェリーに、小さな窓）。下のマスが下の128px
+def door_rgb(planks, frame, knob, win=False):
+    x, y = xx % 128, yy
+    c = planks_rgb(41 if not win else 42, planks, rows=4, dark=0.5).transpose(1, 0, 2)
+    e = np.minimum(np.minimum(x, 127 - x), np.minimum(y, 255 - y))
+    fr = 1 - ss(9, 11, e)                                   # ふち
+    mid = 1 - ss(1.5, 3.0, np.abs(y - 128))                  # 真ん中のよこの板
+    c = c * (1 - fr[..., None]) + np.array(frame, np.float32) * fr[..., None] * (0.9 + 0.2 * noise(32, 43))[..., None]
+    c = c * (1 - 0.45 * mid[..., None] * (1 - fr)[..., None])
+    kd = np.hypot(x - 104, y - 140)                         # ノブ
+    c = np.where((kd < 7)[..., None], np.array(knob, np.float32), c)
+    c = np.where(((kd >= 7) & (kd < 9))[..., None], c * 0.55, c)
+    if win:
+        wm = (np.abs(x - 64) < 24) & (np.abs(y - 64) < 30)
+        gl = ramp(0.35 + 0.4 * ss(-30, 30, (x - 64) - (y - 64)), [(120, 150, 190), (190, 215, 235)])
+        wf = (np.abs(x - 64) < 27) & (np.abs(y - 64) < 33)
+        c = np.where(wf[..., None], np.array(frame, np.float32) * 0.8, c); c = np.where(wm[..., None], gl, c)
+        cross = (np.abs(x - 64) < 1.6) | (np.abs(y - 64) < 1.6)
+        c = np.where((wm & cross)[..., None], np.array(frame, np.float32) * 0.8, c)
+    return c
+wd = door_rgb([(142, 100, 62), (164, 120, 78), (184, 140, 94), (200, 158, 110)], (118, 78, 46), (226, 190, 96))
+yd = door_rgb([(70, 38, 44), (88, 48, 54), (104, 58, 62), (122, 70, 72)], (54, 28, 34), (214, 196, 150), win=True)
+door = np.where((xx < 128)[..., None], wd, np.roll(yd, 128, axis=1))
+save(door, 'door', blur=0.0)
+# ガラス：すきとおった青。ななめの光のすじ
+gx = (xx + yy) % 128
+glass_a = 0.30 + 0.22 * (ss(36, 40, gx) - ss(52, 56, gx)) + 0.1 * (ss(70, 72, gx) - ss(78, 80, gx))
+save(np.dstack([170 + 60 * glass_a, 205 + 40 * glass_a, 235 + 15 * glass_a]).astype(np.float32), 'glass', alpha=glass_a, blur=0.4)
 print('ok', sorted(os.listdir(OUT)))

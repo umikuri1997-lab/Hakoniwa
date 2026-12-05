@@ -96,8 +96,8 @@ const SAY = {
 const pick = L => L[Math.floor(Math.random() * L.length)];
 
 export function makeLife(c) {
-  // c：get・solid・inW・topY・hitsAt・W・H・GRAV・ID（WATER・STONE・GRASS など）・home()・spirits・spH()・trees・treeList・TREEKIND・cut（木の番号→たおした時）・fellTree・setBlock・fx・sfx(名前,大きさ,高さ)・pl・hour()・dh（1コマで進んだ時間）・day()・rainK()・decorAt(x,z)・mow(x,z)・mowed(x,z)・picked・save()・camera・bubbles（ふきだしを入れる所）
-  const {get, solid, inW, W} = c, ID = c.ID;
+  // c：get・solid・stand・landY・inW・topY・hitsAt・W・H・GRAV・ID（WATER・STONE・GRASS など）・home()・spirits・spH()・trees・treeList・TREEKIND・cut（木の番号→たおした時）・fellTree・setBlock・fx・sfx(名前,大きさ,高さ)・pl・hour()・dh（1コマで進んだ時間）・day()・rainK()・decorAt(x,z)・mow(x,z)・mowed(x,z)・picked・save()・camera・bubbles（ふきだしを入れる所）
+  const {get, solid, inW, W} = c, ID = c.ID, stand = c.stand || solid;   // stand：足もとにできる物
   const sps = [];
   const cnt = {d: -1, chop: 0, mow: 0, mine: 0};   // その日に、みんなでした仕事の数
   const busy = new Set();                // ほかのせいれいがねらっている物（木の番号・マス）
@@ -114,7 +114,7 @@ export function makeLife(c) {
     const hn = headN();
     for (const y of [y0, y0 + 1, y0 - 1, y0 - 2, y0 - 3]) {
       if (y < 1 || y > c.H - 3) continue;
-      if (!solid(get(x, y - 1, z)) || wet(x, y - 1, z)) continue;
+      if (!stand(get(x, y - 1, z)) || wet(x, y - 1, z)) continue;
       let ok = true; for (let k = 0; k < hn; k++) if (!free(x, y + k, z)) { ok = false; break; }
       if (ok) return y;
     }
@@ -577,7 +577,7 @@ export function makeLife(c) {
     let ny = s.y + s.vy * dt;
     s.ground = false;
     if (hitsAt(s.x, ny, s.z, SP_R, spH)) {
-      if (s.vy < 0) { ny = Math.floor(ny) + 1; s.ground = true; if (hitsAt(s.x, ny, s.z, SP_R, spH)) ny = s.y; } else ny = s.y;
+      if (s.vy < 0) { ny = c.landY(s.x, ny, s.z); s.ground = true; if (hitsAt(s.x, ny, s.z, SP_R, spH)) ny = s.y; } else ny = s.y;
       s.vy = 0;
     }
     s.y = ny;
@@ -623,7 +623,7 @@ export function makeLife(c) {
   function draw() {
     c.spirits.set(sps.map(s => {
       let gy = Math.floor(s.y + 0.01);
-      while (gy > 0 && !solid(get(Math.floor(s.x), gy - 1, Math.floor(s.z)))) gy--;
+      while (gy > 0 && !stand(get(Math.floor(s.x), gy - 1, Math.floor(s.z)))) gy--;
       const o = {el: s.el, x: s.x, y: s.y, z: s.z, gy, yaw: s.yaw, mo: s.mo, ph: s.ph, fm: s.fm, cheek: s.fm === 'hap', an: s.an};
       s.tipO = o;
       return o;
