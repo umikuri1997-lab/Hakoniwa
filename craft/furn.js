@@ -3,21 +3,47 @@
 import * as THREE from 'three';
 
 // 家具：n 名前・sz 置くマス（よこ,おく）・mat 素材（wood＝丸太・stone＝石のブロック。ほかは素材の物）・min せいれいが作る時間（時計の分。ゲームの time÷1.5）
-//   box 箱のわくの数・ui タップしたときの画面・sit/sleep せいれいの使い方（あとのPR）・fixed こわせない・hand 作業台なしで作れる
+//   cat 一覧の分け方（FURNCAT）・box 箱のわくの数・ui タップしたときの画面・sit/sleep せいれいの使い方（あとのPR）・fixed こわせない・hand 作業台なしで作れる
 export const FURN = {
-  wbench: {n: '作業台', mat: {wood: 8, stone: 2}, min: 53, ui: 'bench', hand: true},
-  crate: {n: '木箱', mat: {wood: 8}, min: 53, box: 10, ui: 'box'},
-  taru: {n: 'たる', mat: {wood: 8}, min: 53, box: 7, ui: 'box'},
-  loom: {n: 'はたおり機', mat: {wood: 6}, min: 53, ui: 'loom'},
-  bed: {n: 'ベッド', mat: {wood: 6, nuno: 1}, min: 133},
-  chair: {n: 'いす', mat: {wood: 3}, min: 40},
-  table: {n: '食卓', mat: {wood: 8}, min: 60},
-  stool: {n: '木のスツール', mat: {wood: 1, eda: 2}, min: 40},
-  bench: {n: 'ベンチ', sz: [2, 1], mat: {wood: 5}, min: 67},
-  campfire: {n: 'たき火', mat: {wood: 3, eda: 8, stone: 8}, min: 107, light: {c: 0xffa040, i: 2.2, d: 7, y: 0.5}},
-  torch: {n: 'たいまつ', mat: {eda: 3}, min: 67, light: {c: 0xffb050, i: 1.4, d: 5, y: 0.75}},
+  wbench: {n: '作業台', cat: 'other', mat: {wood: 8, stone: 2}, min: 53, ui: 'bench', hand: true},
+  crate: {n: '木箱', cat: 'other', mat: {wood: 8}, min: 53, box: 10, ui: 'box'},
+  taru: {n: 'たる', cat: 'other', mat: {wood: 8}, min: 53, box: 7, ui: 'box'},
+  loom: {n: 'はたおり機', cat: 'other', mat: {wood: 6}, min: 53, ui: 'loom'},
+  bed: {n: 'ベッド', cat: 'living', mat: {wood: 6, nuno: 1}, min: 133},
+  chair: {n: 'いす', cat: 'living', mat: {wood: 3}, min: 40},
+  table: {n: '食卓', cat: 'living', mat: {wood: 8}, min: 60},
+  stool: {n: '木のスツール', cat: 'living', mat: {wood: 1, eda: 2}, min: 40},
+  bench: {n: 'ベンチ', cat: 'living', sz: [2, 1], mat: {wood: 5}, min: 67},
+  campfire: {n: 'たき火', cat: 'env', mat: {wood: 3, eda: 8, stone: 8}, min: 107, light: {c: 0xffa040, i: 2.2, d: 7, y: 0.5}},
+  torch: {n: 'たいまつ', cat: 'env', mat: {eda: 3}, min: 67, light: {c: 0xffb050, i: 1.4, d: 5, y: 0.75}},
+  // 暮らしの家具（はこにわぐらしの表と同じ素材の数・作る時間は time÷1.5）。cat：living くらし・cook 料理・other しまう・env まわり・toy 遊び
+  pouf: {n: 'まるクッション', cat: 'living', mat: {wood: 1, nuno: 2}, min: 40},
+  achair: {n: 'ひじかけいす', cat: 'living', mat: {wood: 8}, min: 67},
+  ltable: {n: 'ローテーブル', cat: 'living', mat: {wood: 6}, min: 67},
+  dtable: {n: '大きな食卓', cat: 'living', sz: [2, 2], mat: {wood: 16}, min: 100},
+  yorubed: {n: 'よぞらのベッド', cat: 'living', mat: {wood: 8}, min: 133},
+  monstera: {n: 'かんようしょくぶつ', cat: 'living', mat: {shina: 5, stone: 3}, min: 53},
+  tub: {n: '水おけ', cat: 'cook', mat: {wood: 3}, min: 53},
+  cooktable: {n: '調理台', cat: 'cook', mat: {wood: 4}, min: 53},
+  sink: {n: '流し台', cat: 'cook', mat: {stone: 5}, min: 80},
+  jar: {n: 'みずがめ', cat: 'cook', mat: {stone: 5}, min: 80},
+  composter: {n: 'コンポスター', cat: 'cook', mat: {wood: 10}, min: 53},
+  kabebukuro: {n: 'かべかけのふくろ', cat: 'other', mat: {funba: 5, wood: 2}, min: 47, box: 5, ui: 'box'},
+  asabukuro: {n: 'あさぶくろ', cat: 'other', mat: {funba: 6, wood: 2}, min: 47, box: 7, ui: 'box'},
+  makidana: {n: 'まき棚', cat: 'other', mat: {wood: 10}, min: 60, box: 3, ui: 'box'},
+  shelf1: {n: '本棚', cat: 'other', mat: {wood: 20}, min: 80, box: 13, ui: 'box'},
+  wshelf: {n: 'かべ棚', cat: 'other', mat: {wood: 20}, min: 67, box: 17, ui: 'box'},
+  niguruma: {n: 'にぐるま', cat: 'other', sz: [2, 1], mat: {wood: 10}, min: 60},
+  signpost: {n: '道しるべ', cat: 'env', mat: {wood: 6, eda: 3}, min: 40},
+  noren: {n: 'のれん', cat: 'env', mat: {wood: 8, funba: 4}, min: 67},
+  parasol: {n: 'パラソル', cat: 'env', mat: {wood: 8, funba: 4}, min: 67},
+  slide: {n: 'すべり台', cat: 'toy', sz: [2, 1], mat: {wood: 8, stone: 3}, min: 93},
+  sandbox: {n: '砂場', cat: 'toy', sz: [2, 1], mat: {wood: 11, stone: 11}, min: 93},
+  seesaw: {n: 'シーソー', cat: 'toy', mat: {wood: 25}, min: 107},
+  swing: {n: 'ブランコ', cat: 'toy', sz: [2, 1], mat: {wood: 12, shina: 4}, min: 107},
   matyard: {n: '材料置き場', box: Infinity, ui: 'box', fixed: true},
 };
+export const FURNCAT = [['living', 'くらし'], ['cook', '料理・水'], ['other', 'しまう・はたらく'], ['env', 'まわり・あかり'], ['toy', '遊び']];   // 作業台の一覧の分け方
 export const BOXSTACK = 99;              // 箱の1つのわくに入る数（ゲームの STACK）
 export const ORDERMAX = 3;               // 作業台1つに、たのめる数（ゲームの依頼ボード）
 // はたおり機：草3こで布1こ。せいれいが1こおるのに40分（時計の分）。風のせいれいがおる（いなければ、だれでも）。10こまでたのめる

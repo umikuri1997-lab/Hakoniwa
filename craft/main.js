@@ -6,7 +6,7 @@ import {makeTrees, TREEKIND} from './trees.js';
 import {makeFx} from './fx.js';
 import {makeLife} from './life.js';
 import {makeRain} from './rain.js';
-import {makeFurn, FURN, LOOM, ORDERMAX} from './furn.js';
+import {makeFurn, FURN, LOOM, ORDERMAX, FURNCAT} from './furn.js';
 import {Spirits} from '../js/3d/spirits.js';
 import {U} from '../js/3d/mats.js';
 import {ELS} from '../js/3d/look.js';
@@ -20,6 +20,7 @@ const GRAV = 28, JUMPV = 8.6, WALK = 4.3, SWIM = 3.1;   // 重さ・ジャンプ
 const SINK = 0.5, RISE = 3.2;            // 水の中で、なにもしないときにしずむ速さ・ジャンプで上がる速さ（ブロック/秒）
 const PW = 0.3, PH = 1.8, EYE = 1.62;    // 体の半はば・高さ・目の高さ
 const SAVEKEY = 'hkcraft2';
+const WOODPATH_FAST = 1.55;              // 木の道の上を歩く速さ（はこにわぐらしと同じ）
 
 // ブロック：top/side/bot は面の絵（craft/tex/*.png）。t はほるのにかかる秒。drop はほったときにもらう物（ないときは同じ物）。
 const BL = [
@@ -41,7 +42,13 @@ const BL = [
   {n: '水', all: 'water', water: true, t: 0},
   {n: '木', tree: true, t: 2.4},
   {n: '砂', all: 'sand', t: 0.35},
-  {n: '雪', all: 'snow', t: 0.3},   // 木・しげみの幹（見えないブロック。形は trees.js のオブジェクト）
+  {n: '雪', all: 'snow', t: 0.3},
+  // 家のブロック（はこにわぐらしの壁・道。数は RECIPES）。fast＝上を歩く速さの倍
+  {n: '木の道', all: 'woodpath', t: 0.8, fast: WOODPATH_FAST},
+  {n: '木の壁', all: 'hwall', t: 0.8},
+  {n: '丸太の壁', all: 'logwall', t: 1.2},
+  {n: 'しっくいの壁', all: 'plaster', t: 1},
+  {n: 'よぞらの壁', all: 'yozora', t: 1},   // 木・しげみの幹（見えないブロック。形は trees.js のオブジェクト）
   // ここから、ブロックでない物（世界には置かない）：item＝素材の名前（はこにわぐらしの MATN）、furn＝家具（furn.js の FURN）
   {n: '枝', item: 'eda'},
   {n: 'しなやかな草', item: 'shina'},
@@ -50,8 +57,8 @@ const BL = [
   {n: '布', item: 'nuno'},
   ...Object.keys(FURN).filter(k => !FURN[k].fixed).map(k => ({n: FURN[k].n, furn: k})),
 ];
+const WOODPATH = 19, HWALL = 20, LOGWALL = 21, PLASTER = 22, YOZORA = 23;
 const GRASS = 1, DIRT = 2, STONE = 3, GRAVEL = 5, PATH = 6, DRY = 7, LOG = 9, LEAF = 10, WATER = 15, TRUNK = 16, SAND = 17, SNOW = 18;
-const EDA = 19;
 // 素材の名前 → もちものの番号（丸太＝木材・石＝石材として数える。持ち主がえらんだ）
 const MATID = {wood: LOG, stone: STONE, ...Object.fromEntries(BL.map((b, i) => b && b.item ? [b.item, i] : null).filter(Boolean))};
 const FURNID = Object.fromEntries(BL.map((b, i) => b && b.furn ? [b.furn, i] : null).filter(Boolean));
@@ -66,6 +73,11 @@ const RECIPES = [
   {in: [[8, 4]], out: [13, 4]},
   {in: [[DRY, 4]], out: [11, 2]},
   {in: [[LEAF, 4]], out: [14, 1]},
+  {in: [[LOG, 6]], out: [WOODPATH, 10]},
+  {in: [[LOG, 3]], out: [HWALL, 10]},
+  {in: [[LOG, 5]], out: [LOGWALL, 10]},
+  {in: [[LOG, 3], [STONE, 2]], out: [PLASTER, 10]},
+  {in: [[LOG, 3], [STONE, 2]], out: [YOZORA, 10]},
   {in: [[LOG, FURN.wbench.mat.wood], [STONE, FURN.wbench.mat.stone]], out: [FURNID.wbench, 1]},   // 作業台は、どこでも作れる（ほかの家具は作業台で）
 ];
 const opaque = id => id > 0 && !BL[id].cut && !BL[id].water && !BL[id].tree;
@@ -577,7 +589,8 @@ function step(dt) {
   const head = get(Math.floor(pl.x), Math.floor(pl.y + EYE), Math.floor(pl.z)) === WATER;   // 顔まで水の中
   const dive = wet && (head || pitch < DIVE_PITCH) ? fz * Math.sin(pitch) : 0;                // 見ている向きへ泳ぐ（上下）
   if (dive) { fz *= Math.cos(pitch); }
-  const sp = wet ? SWIM : WALK;
+  const under = pl.ground && !wet ? BL[get(Math.floor(pl.x), Math.floor(pl.y - 0.1), Math.floor(pl.z))] : null;
+  const sp = wet ? SWIM : WALK * (under && under.fast || 1);
   const sn = Math.sin(yaw), cs = Math.cos(yaw);
   // 前は -z（カメラの向き）
   const tx = (mvx * cs - fz * sn) * sp, tz = (-mvx * sn - fz * cs) * sp;
@@ -1048,8 +1061,9 @@ function drawFurn() {
     body.appendChild(el('h3', '', '作る'));
     body.appendChild(el('p', 'note', '素材は、もちものと、箱・材料置き場から使います。'));
     const list = el('div', 'list');
-    for (const fid in FURN) {
-      if (FURN[fid].fixed) continue;
+    for (const [cat, cn] of FURNCAT) for (const fid in FURN) {
+      if (FURN[fid].fixed || FURN[fid].cat !== cat) continue;
+      if (!list.querySelector('[data-cat="' + cat + '"]')) { const h = el('h4', '', cn); h.dataset.cat = cat; list.appendChild(h); }
       const L = matList(FURN[fid].mat), ok = enough(L);
       list.appendChild(rcRow(FURNID[fid], FURN[fid].n, needTxt(L), [['つくる', () => makeSelf(fid), !ok, true], ['たのむ', () => order(fid, o), !ok || furn.ordersAt(o).length >= ORDERMAX]]));
     }

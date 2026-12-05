@@ -249,4 +249,23 @@ dia = np.abs((xx % 64) - 32) + np.abs((yy % 64) - 32)
 pat = ss(20, 22, dia) - ss(26, 28, dia)
 car = ramp(painted(norm(fbm(4, 24, 3)), 3) * 0.5 + 0.25, [(160, 70, 70), (184, 92, 86), (200, 112, 100)])
 save(car * (1 + wv + 0.12 * pat)[..., None], 'carpet', blur=0.4)
+
+# 木の道：道のむきに、ほそい板をならべた（planks をたてに。板のあいだは少しすきま）
+woodcols = [(142, 100, 62), (164, 120, 78), (184, 140, 94), (200, 158, 110)]
+save(planks_rgb(31, woodcols, rows=8, dark=0.6).transpose(1, 0, 2), 'woodpath')
+# 木の壁：たての板。板ごとに色が少しちがう
+save(planks_rgb(32, [(176, 132, 88), (196, 152, 104), (214, 172, 122), (226, 188, 140)], rows=4, dark=0.5).transpose(1, 0, 2), 'hwall')
+# 丸太の壁：よこむきの丸太を、つみかさねた（1ブロックに2本）
+lr = np.floor(yy / 64).astype(int); fy = (yy % 64) / 64
+gl = norm(fbm(24, 33, 4, cy=3)); gl = np.take_along_axis(gl, ((xx + np.random.RandomState(34).randint(0, N, 8)[lr]) % N).astype(int), 1)
+round_ = np.sin(np.clip(fy, 0, 1) * np.pi)
+lg = ramp(np.clip(gl * 0.7 + 0.15, 0, 1), [(96, 70, 48), (120, 88, 60), (142, 106, 74), (160, 124, 90)]) * (0.55 + 0.5 * round_)[..., None]
+save(lg, 'logwall')
+# しっくいの壁：あたたかい白。こてのあと
+pl = ramp(painted(norm(fbm(4, 35, 4)), 4, 0.5), [(222, 214, 198), (232, 225, 210), (240, 234, 220), (246, 241, 230)])
+save(pl * (1 + 0.04 * (noise(48, 36) - 0.5))[..., None], 'plaster')
+# よぞらの壁：夜空の色。小さな星
+sk = ramp(norm(yy + 30 * fbm(3, 37, 3)) * 0.8 + 0.1, [(24, 30, 70), (38, 48, 98), (58, 66, 124)])
+st = ss(0.93, 0.97, noise(48, 38)) + 0.6 * ss(0.96, 0.99, noise(96, 39))
+save(np.clip(sk + st[..., None] * np.array([210, 200, 150], np.float32), 0, 255), 'yozora')
 print('ok', sorted(os.listdir(OUT)))

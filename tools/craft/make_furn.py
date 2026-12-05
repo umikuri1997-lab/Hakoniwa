@@ -6,7 +6,8 @@ import sys,os,json
 HERE=os.path.dirname(os.path.abspath(__file__));ROOT=os.path.join(HERE,'..','..');ART=os.path.join(ROOT,'tools','art')
 sys.path.insert(0,os.path.join(ART,'furn3d'));sys.path.insert(0,os.path.join(ART,'crate3d'))
 import furn3d as F
-IDS=['wbench','crate','matyard','bed','loom','chair','table','taru','stool','bench','campfire','torch']
+IDS=['wbench','crate','matyard','bed','loom','chair','table','taru','stool','bench','campfire','torch',
+     'pouf','achair','ltable','tub','cooktable','sink','niguruma','kabebukuro','asabukuro','makidana','monstera','shelf1','wshelf','signpost','noren','parasol','slide','sandbox','seesaw','dtable','yorubed','composter','jar','swing']
 def tris(iid):
     if iid=='crate':
         import crate_parts,types;M=types.SimpleNamespace(PARTS=crate_parts.parts)   # 木箱は部品の表だけ（crate3d.py は写す道具）
