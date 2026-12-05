@@ -271,7 +271,7 @@ def gravel_rgb(seed=11):
                 c3 = (c[None, None, :] * lam[..., None] * (0.55 + 0.45 * edge[..., None]) + spk[..., None] * 255)
                 reg = col[y0:y1, x0:x1]; reg[top] = c3[top]; H[y0:y1, x0:x1] = np.where(top, h, H[y0:y1, x0:x1])
     # こまかい砂つぶ
-    g = r.rand(N, N).astype(np.float32); col *= (0.93 + 0.14 * g)[..., None]
+    g = r.rand(N, N).astype(np.float32); col *= (0.93 + 0.14 * g)[..., None] * 1.18   # 昼の光でも小石が見えるように、少し明るく
     LASTH[0] = norm(H)
     return col
 
