@@ -68,6 +68,10 @@ const BL = [
   {n: 'かさかさ草', item: 'kasa'},
   {n: 'ふんばり草', item: 'funba'},
   {n: '布', item: 'nuno'},
+  {n: 'シロツメクサのたね', item: 'seed_clover'},
+  {n: 'ききょうのたね', item: 'seed_bellf'},
+  {n: 'サルビアのたね', item: 'seed_salvia'},
+  {n: 'ゆりのたね', item: 'seed_lily'},
   ...Object.keys(FURN).filter(k => !FURN[k].fixed).map(k => ({n: FURN[k].n, furn: k})),
 ];
 const WOODPATH = 19, HWALL = 20, LOGWALL = 21, PLASTER = 22, YOZORA = 23, FENCE = 24, GATE = 25, DOOR = 26, YDOOR = 27, PANE = 28, LADDER = 29, STAIRS = 30, SLOPE = 31, BRIDGE = 32, BEDGE = 33;
@@ -234,14 +238,14 @@ let smeta = {};                          // 形のブロックの向き・ひら
 function load() {
   try {
     const d = JSON.parse(localStorage.getItem(SAVEKEY) || 'null');
-    if (d && d.seed) { seed = d.seed; furnSave = d.furn || null; edits = d.edits || {}; smeta = d.sm || {}; cutTrees = new Map(d.cut || []); for (const [k, t] of d.mow || []) mowedM.set(k, t); for (const [k, t] of d.ber || []) picked.set(k, t); return d; }
+    if (d && d.seed) { seed = d.seed; furnSave = d.furn || null; edits = d.edits || {}; smeta = d.sm || {}; cutTrees = new Map(d.cut || []); for (const [k, t] of d.mow || []) mowedM.set(k, t); for (const [k, t] of d.pf || []) planted.set(k, t); for (const [k, t] of d.ber || []) picked.set(k, t); return d; }
   } catch (e) { /* こわれたセーブは使わない */ }
   seed = 1 + Math.floor(Math.random() * 1e6); edits = {};
   return null;
 }
 function save() {
   saveT = 0;
-  try { localStorage.setItem(SAVEKEY, JSON.stringify({seed, edits, sm: smeta, cut: [...cutTrees], mow: [...mowedM], ber: [...picked], furn: furn && furn.dump(), cnt: life && life.cnt, p: [pl.x, pl.y, pl.z, yaw, pitch], inv, daySec})); } catch (e) { /* いっぱいのときは、のこせない */ }
+  try { localStorage.setItem(SAVEKEY, JSON.stringify({seed, edits, sm: smeta, cut: [...cutTrees], mow: [...mowedM], pf: [...planted], ber: [...picked], furn: furn && furn.dump(), cnt: life && life.cnt, p: [pl.x, pl.y, pl.z, yaw, pitch], inv, daySec})); } catch (e) { /* いっぱいのときは、のこせない */ }
 }
 
 
@@ -634,7 +638,7 @@ function hitTop(x, y, z, r = PW, h = PH, sp = false) {
       continue;
     }
     if (solid(id)) { top = Math.max(top, Y + 1); continue; }
-    const f = furn && furn.furnAt(X, Y, Z);   // 家具：その高さまで
+    const f = furn && furn.blockAt(X, Y, Z);   // 家具：その高さまで（ラグ・カーテン・額はぶつからない）
     if (f && y < Y + furn.height(f.id) && y + h > Y) top = Math.max(top, Y + furn.height(f.id));
   }
   return top;
@@ -767,13 +771,14 @@ function spRay(blk) {
 const spTap = s => life.tap(s);
 
 // 自分でかれる雑草（はこにわぐらしの雑草と同じ素材をおとす）：草むらの形の名前 → 素材
-const WEEDMAT = {weed0g: 'shina', weed0k: 'kasa', weedc: 'funba'};
+const WEEDMAT = {weed0g: 'shina', weed0k: 'kasa', weedc: 'funba', clover: 'seed_clover', bellf: 'seed_bellf', salvia: 'seed_salvia', lily: 'seed_lily'};   // 草むらの形の名前 → もらう物（雑草は素材・花はたね）
 const WEEDH = 0.4, WEEDT = 0.3;           // ねらう高さ（ブロック）・かるのにかかる秒
 function weedAt(x, y, z) { if (topY(x, z) !== y - 1) return null; const d = decorAt(x, z); return d && WEEDMAT[d.k] ? d : null; }
 // ---- 生えなおす・かった草・つんだベリー ----
 const REGROW = 3 * 1200;                 // たおした木が、なえからもとの木にもどるまで（秒。3日）
 const MOWBACK = 3 * 1200;                // かった草むらが、また生えるまで（秒。3日）
 const BERRYBACK = 1200;                  // つんだベリーに、また実がなるまで（秒。1日）
+const planted = new Map();               // うえた花：マス x+z*W → 花の名前（clover・bellf・salvia・lily）
 const mowedM = new Map(), picked = new Map();   // マス x+z*W → かった時・木の番号 → つんだ時（daySec）
 const mowed = (x, z) => mowedM.has(x + z * W);
 function decorAt(x, z) { if (!inW(x, 0, z) || mowed(x, z)) return null; const y = topY(x, z); return trees.landDecor(x, y, z, get(x, y, z), seed, qual === 'lo'); }
@@ -840,7 +845,7 @@ function place() {
   const it = inv[sel];
   if (!it) return;
   const id = it.id;
-  if (BL[id].item) return;                // 素材は置けない
+  if (BL[id].item) { if (id !== undefined && BL[id].item.startsWith('seed_')) plantSeed(id, x, y, z, it); return; }   // 素材は置けない（たねは うえる）
   if (BL[id].furn) { putFurn(BL[id].furn, x, y, z, it); return; }
   if (BL[id].shape) { putShape(id, x, y, z, it); return; }
   if (solid(id)) {
@@ -853,6 +858,17 @@ function place() {
   fx.placeBlock(id, x, y, z); fx.hand.place();
   if (--it.n <= 0) inv[sel] = null;
   drawBar();
+}
+// たねをうえる：草・かわいた土の上に、花（うえた花は、つむと また たねになる）
+function plantSeed(id, x, y, z, it) {
+  const kind = BL[id].item.slice(5);
+  if (aim.n[1] !== 1 || ![GRASS, DRY].includes(get(x, y - 1, z)) || get(x, y, z) || furn.furnAt(x, y, z)) { toast('花は、草や土の上にうえます'); return; }
+  if (planted.has(x + z * W)) return;
+  planted.set(x + z * W, kind); mowedM.delete(x + z * W);
+  trees.buildDecor(Math.floor(x / CH), Math.floor(z / CH), seed, qual === 'lo');
+  playU('tgrass', 0.6, 1.1); fx.leaves(x + 0.5, y + 0.15, z + 0.5, 0.25, 5, true); fx.hand.place();
+  if (--it.n <= 0) inv[sel] = null;
+  saveT = saveT || 1; drawBar();
 }
 // 形のブロック：ドア・柵のドアをひらく／しめる（ドアは上と下の2マスいっしょに）
 function toggleShape(x, y, z) {
@@ -896,11 +912,13 @@ function putShape(id, x, y, z, it) {
 }
 // 家具を置く：上の面に。正面を自分のほうへ向ける。2×1 は、えらんだマスから右へ（向きによって手前へ）
 function putFurn(fid, x, y, z, it) {
-  if (aim.n[1] !== 1 || furn.furnAt(x, y, z)) return;
-  const a = Math.atan2(pl.x - (x + 0.5), pl.z - (z + 0.5)), r = ((Math.round(a / (Math.PI / 2)) % 4) + 4) % 4;   // 0 南・1 東・2 北・3 西
+  const wall = FURN[fid].wall;
+  if (wall ? aim.n[1] !== 0 : aim.n[1] !== 1) { if (wall) toast('かべにかけます'); return; }
+  if (furn.furnAt(x, y, z)) return;
+  const a = Math.atan2(pl.x - (x + 0.5), pl.z - (z + 0.5)), r = wall ? (aim.n[2] > 0 ? 0 : aim.n[0] > 0 ? 1 : aim.n[2] < 0 ? 2 : 3) : ((Math.round(a / (Math.PI / 2)) % 4) + 4) % 4;   // 0 南・1 東・2 北・3 西（かべにかける物は、かべの面の向き）
   const [w] = furn.szOf(fid);
   const tries = w > 1 ? (r === 0 ? [[0, 0], [-1, 0]] : r === 2 ? [[-1, 0], [0, 0]] : r === 1 ? [[0, -1], [0, 0]] : [[0, 0], [0, -1]]) : [[0, 0]];
-  const ok = tries.map(([dx, dz]) => [x + dx, z + dz]).find(([X, Z]) => furn.canPut(fid, X, y, Z, r) && !furn.cellsOf(fid, X, y, Z, r).some(([a1, b1, c1]) => hitsBody(a1, b1, c1)));
+  const ok = tries.map(([dx, dz]) => [x + dx, z + dz]).find(([X, Z]) => furn.canPut(fid, X, y, Z, r) && !furn.cellsOf(fid, X, y, Z, r).some(([a1, b1, c1]) => !FURN[fid].flat && hitsBody(a1, b1, c1)));
   if (!ok) { toast('ここには置けません'); return; }
   const o = furn.add(fid, ok[0], y, ok[1], r);
   sndPut('twood'); fx.dust(o.x + 0.5, y, o.z + 0.5, 6, 0.8); fx.hand.place();
@@ -997,6 +1015,7 @@ function digThing(dt) {
     renderer.shadowMap.needsUpdate = true;
   } else {
     const m = MATID[WEEDMAT[aim.weed.k]];
+    planted.delete(aim.x + (aim.z) * W);
     fx.leaves(aim.x + 0.5, aim.y + 0.15, aim.z + 0.5, 0.3, 6, true); mow(aim.x, aim.z);
     fx.dropItem(m, 1, aim.x + 0.5, aim.y + 0.3, aim.z + 0.5);
   }
@@ -1481,7 +1500,7 @@ async function boot() {
   plantTrunks();
   await loadTex();
   rain = makeRain(scene);
-  trees = await makeTrees({scene, get, solid, hash, fbm, W, H, CH, mowed, shadowDirty: () => { renderer.shadowMap.needsUpdate = true; }});
+  trees = await makeTrees({scene, get, solid, hash, fbm, W, H, CH, mowed, planted: (x, z) => planted.get(x + z * W), shadowDirty: () => { renderer.shadowMap.needsUpdate = true; }});
   fx = makeFx({scene, camera, get, solid, tex, BL, pickup, viewH: () => renderer.domElement.height, thing: id => isThing(id) ? furn.itemModel(BL[id].item || BL[id].furn) : BL[id].shape ? shapeModel(id) : null});
   furn = makeFurn({scene, renderer, get, solid, WATER, plants: trees.plants, save: () => { saveT = saveT || 1; }, give: (id, n) => { const l = addItem(+id, n); drawBar(); return l; }, hasEl: el => sps.some(s => s.el === el)});
   await furn.load();
@@ -1528,7 +1547,7 @@ async function boot() {
   if (d && d.cnt) Object.assign(life.cnt, d.cnt);
   resize();
   drawBar();
-  window.CRAFT = {icon, putShape, toggleShape, save, hitsSp: (x, y, z) => hitsAt(x, y, z, SP_R, spH, true), walkTo: (tx, tz, sec) => { yaw = Math.atan2(-(tx - pl.x), -(tz - pl.z)); keys.KeyW = true; window.CRAFT.run(sec); keys.KeyW = false; }, holdFwd: sec => { keys.KeyW = true; window.CRAFT.run(sec); keys.KeyW = false; }, weedAt, furn, FURN, FURNID, MATID, openFurn, order, makeSelf, place, setSel: i => { sel = i; drawBar(); }, aim: () => aim, frameAim: () => { aim = ray(); return aim; }, get daySec() { return daySec; }, get snd() { return Object.fromEntries(Object.entries(SBUF).map(([k, v]) => [k, v.filter(Boolean).length])); }, hourAt, setDay: v => { daySec = v; }, get, setBlock, pl, ray, chunks, world, look, get inv() { return inv; }, addItem, pickup, craft, RECIPES, dbg: {scene, sun, renderer, camera, hemi, post}, treeList, get fx() { return fx; }, fellTree, dig: v => { digging = v; }, get sps() { return sps; }, life, wx, cut: cutTrees, setWx: k => { wxForce = k; }, regrow, mowed, picked, spRay, setView: (y, p) => { yaw = y; pitch = p; }, get spH() { return spH; }, spTap, run: sec => { for (let t = 0; t < sec; t += DT) { step(DT); life.step(DT); daySec += DT; wxStep(DT); if ((growT -= DT) <= 0) { growT = 2; regrow(); } } }, digAt: (x, y, z) => { const got = get(x, y, z); setBlock(x, y, z, 0); addItem(BL[got].drop || got, 1); drawBar(); }};   // たしかめ用
+  window.CRAFT = {setAim: a => { aim = a; }, putFurn, plantSeed, digStep, planted, icon, putShape, toggleShape, save, hitsSp: (x, y, z) => hitsAt(x, y, z, SP_R, spH, true), walkTo: (tx, tz, sec) => { yaw = Math.atan2(-(tx - pl.x), -(tz - pl.z)); keys.KeyW = true; window.CRAFT.run(sec); keys.KeyW = false; }, holdFwd: sec => { keys.KeyW = true; window.CRAFT.run(sec); keys.KeyW = false; }, weedAt, furn, FURN, FURNID, MATID, openFurn, order, makeSelf, place, setSel: i => { sel = i; drawBar(); }, aim: () => aim, frameAim: () => { aim = ray(); return aim; }, get daySec() { return daySec; }, get snd() { return Object.fromEntries(Object.entries(SBUF).map(([k, v]) => [k, v.filter(Boolean).length])); }, hourAt, setDay: v => { daySec = v; }, get, setBlock, pl, ray, chunks, world, look, get inv() { return inv; }, addItem, pickup, craft, RECIPES, dbg: {scene, sun, renderer, camera, hemi, post}, treeList, get fx() { return fx; }, fellTree, dig: v => { digging = v; }, get sps() { return sps; }, life, wx, cut: cutTrees, setWx: k => { wxForce = k; }, regrow, mowed, picked, spRay, setView: (y, p) => { yaw = y; pitch = p; }, get spH() { return spH; }, spTap, run: sec => { for (let t = 0; t < sec; t += DT) { step(DT); life.step(DT); daySec += DT; wxStep(DT); if ((growT -= DT) <= 0) { growT = 2; regrow(); } } }, digAt: (x, y, z) => { const got = get(x, y, z); setBlock(x, y, z, 0); addItem(BL[got].drop || got, 1); drawBar(); }};   // たしかめ用
   requestAnimationFrame(frame);
 }
 boot().catch(showErr);

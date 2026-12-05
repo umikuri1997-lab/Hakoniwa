@@ -11,7 +11,7 @@ const MIME={'.html':'text/html','.js':'text/javascript','.json':'application/jso
     const ID={fence:24,gate:25,door:26,ydoor:27,pane:28,ladder:29,stairs:30,slope:31,bridge:32,bedge:33};
     // 平らな場所をつくる：x0..x0+14, z0..z0+14 を高さ y0 まで石で、上は空気
     const pl=C.pl;const x0=Math.floor(pl.x)-7,z0=Math.floor(pl.z)-12;let y0=1;for(let x=x0;x<x0+14;x++)for(let z=z0;z<z0+14;z++){let y=63;while(y>0&&!C.get(x,y,z))y--;y0=Math.max(y0,y+1)}
-    for(let x=x0;x<x0+14;x++)for(let z=z0;z<z0+14;z++){for(let y=1;y<y0;y++)if(!C.get(x,y,z))C.setBlock(x,y,z,3);for(let y=y0;y<y0+6;y++)if(C.get(x,y,z))C.setBlock(x,y,z,0)}
+    for(let x=x0;x<x0+14;x++)for(let z=z0;z<z0+14;z++){for(let y=1;y<y0;y++)if(!C.get(x,y,z)||C.get(x,y,z)===15)C.setBlock(x,y,z,3);for(let y=y0;y<y0+6;y++)if(C.get(x,y,z))C.setBlock(x,y,z,0)}
     out.y0=y0;
     // すべての形：ならべて、アイコンが描ける
     out.icons=Object.values(ID).every(i=>C.icon(i).width===72);
