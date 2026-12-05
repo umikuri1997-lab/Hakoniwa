@@ -297,4 +297,49 @@ save(door, 'door', blur=0.0)
 gx = (xx + yy) % 128
 glass_a = 0.30 + 0.22 * (ss(36, 40, gx) - ss(52, 56, gx)) + 0.1 * (ss(70, 72, gx) - ss(78, 80, gx))
 save(np.dstack([170 + 60 * glass_a, 205 + 40 * glass_a, 235 + 15 * glass_a]).astype(np.float32), 'glass', alpha=glass_a, blur=0.4)
+
+# ---- 絵のある家具（furn.js の DECO）：ラグ・カーテン・額 ----
+# ひしがたラグ：クリーム色の地に、赤いふちとひし形のもよう。両はしに ふさ
+u = xx / N; v = yy / N
+weave = 1 + 0.035 * np.sin(xx * np.pi) * np.sin(yy * np.pi)
+dia = np.abs(u - 0.5) + np.abs(v - 0.5)
+bord = np.minimum(np.minimum(u, 1 - u), np.minimum(v, 1 - v))
+rug = np.zeros((N, N, 3), np.float32)
+rug[:] = ramp(painted(norm(fbm(5, 51, 3)), 3) * 0.5 + 0.35, [(226, 208, 176), (236, 220, 188), (244, 230, 202)])
+for lo, hi, col in [(0.0, 0.07, (160, 58, 52)), (0.07, 0.09, (232, 214, 180)), (0.09, 0.15, (96, 112, 84))]:
+    m = ss(lo - 0.004, lo + 0.004, bord) * (1 - ss(hi - 0.004, hi + 0.004, bord)) if lo else (1 - ss(hi - 0.004, hi + 0.004, bord))
+    rug = rug * (1 - m[..., None]) + np.array(col, np.float32) * m[..., None]
+d1 = (np.abs(dia - 0.26) < 0.045) & (bord > 0.17); d2 = (dia < 0.15) & (bord > 0.17)
+rug = np.where(d1[..., None], np.array((172, 70, 60), np.float32), rug)
+rug = np.where(d2[..., None], np.array((200, 140, 90), np.float32), rug)
+rug = np.where(((dia < 0.06) & (bord > 0.17))[..., None], np.array((120, 130, 96), np.float32), rug)
+save(rug * weave[..., None] * (0.97 + 0.06 * noise(64, 52))[..., None], 'rug1', blur=0)
+# ほしぞらのラグ：夜空の色、金色のふち、星
+sky = ramp(0.2 + 0.5 * norm(fbm(3, 53, 3)), [(22, 28, 66), (36, 44, 92), (54, 62, 122)])
+star = ss(0.95, 0.985, noise(40, 54)) + 0.5 * ss(0.97, 0.995, noise(80, 55))
+hs = np.clip(sky + star[..., None] * np.array((220, 210, 150), np.float32), 0, 255)
+for lo, hi, col in [(0.0, 0.05, (214, 178, 84)), (0.05, 0.065, (34, 40, 84))]:
+    m = ss(lo - 0.004, lo + 0.004, bord) * (1 - ss(hi - 0.004, hi + 0.004, bord)) if lo else (1 - ss(hi - 0.004, hi + 0.004, bord))
+    hs = hs * (1 - m[..., None]) + np.array(col, np.float32) * m[..., None]
+save(hs * weave[..., None], 'hoshirug', blur=0)
+# カーテン：やわらかい緑の布。たてのすじ
+cu = (xx % 128) / 128
+cur = ramp(painted(norm(fbm(6, 56, 3)), 3, 0.5) * 0.4 + 0.3 + 0.2 * (0.5 + 0.5 * np.cos(cu * 2 * np.pi * 4)), [(120, 156, 118), (146, 182, 138), (170, 204, 156)])
+save(cur * (1 + 0.04 * np.sin(yy * np.pi))[..., None], 'curtain1', blur=0.4)
+# 葉っぱの額：木のわくの中に、うすい紙と、大きな葉
+fx_, fy_ = (xx - 128) / 128, (128 - yy) / 128
+paper = np.zeros((N, N, 3), np.float32); paper[:] = ramp(painted(norm(fbm(4, 57, 3)), 3) * 0.4 + 0.5, [(232, 224, 196), (240, 234, 208), (246, 242, 222)])
+lx_, ly_ = fx_ * 0.9 + fy_ * 0.35, fy_ * 0.9 - fx_ * 0.35
+leaf_m = (lx_ / 0.62) ** 2 + (ly_ / 0.34) ** 2 < 1
+vein = (np.abs(ly_) < 0.012) & (np.abs(lx_) < 0.6)
+sidev = (np.abs(np.abs(ly_) - np.abs(lx_) * 0.45 - 0.02) < 0.01) & (np.abs(lx_) < 0.5)
+lcol = ramp(0.3 + 0.5 * (ly_ + 0.34) / 0.68, [(70, 124, 62), (100, 156, 74)])
+pic = np.where(leaf_m[..., None], lcol, paper)
+pic = np.where(((vein | sidev) & leaf_m)[..., None], np.array((180, 214, 130), np.float32), pic)
+fr = np.minimum(np.minimum(xx, N - 1 - xx), np.minimum(yy, N - 1 - yy))
+frame = planks_rgb(58, [(110, 74, 44), (134, 92, 56), (156, 110, 68), (176, 128, 82)], rows=4, dark=0.4)
+inner = fr > 32
+pic = np.where(inner[..., None], pic, frame)
+pic = np.where(((fr > 28) & (fr <= 32))[..., None], pic * 0.55, pic)
+save(pic, 'paint2', blur=0)
 print('ok', sorted(os.listdir(OUT)))

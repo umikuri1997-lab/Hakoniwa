@@ -106,7 +106,7 @@ export function makeLife(c) {
 
   // ---- 立てる所と道 ----
   const wet = (x, y, z) => get(x, y, z) === ID.WATER;
-  const free = (x, y, z) => !solid(get(x, y, z)) && !wet(x, y, z) && !c.furn.furnAt(x, y, z);
+  const free = (x, y, z) => !solid(get(x, y, z)) && !wet(x, y, z) && !c.furn.blockAt(x, y, z);
   const headN = () => Math.max(1, Math.ceil(c.spH() - 0.05));
   // (x,z) で、高さ y0 から上1・下 SP_DOWN の間で立てる所（足もとの高さ）。ないときは -1
   function standAt(x, z, y0) {

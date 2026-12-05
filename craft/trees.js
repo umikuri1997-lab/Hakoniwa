@@ -175,6 +175,8 @@ export async function makeTrees(ctx) {
   // 地面の草花：そのマスに生えている物（k）と置き方。草むらの多い所は、もう1つ（k2）。lite＝かるい画質（花・雑草を半分に）
   function landDecor(x, y, z, id, seed, lite) {
     if ((id !== 1 && id !== 7) || get(x, y + 1, z)) return null;
+    const pk = ctx.planted && ctx.planted(x, z);   // うえた花
+    if (pk) return {k: pk, px: x + 0.5, pz: z + 0.5, rot: hash(x, z, seed + 302), s: 1, flower: true};
     const r = hash(x, z, seed + 301), r2 = hash(x, z, seed + 302), r3 = hash(x, z, seed + 303);
     const px = x + 0.2 + r2 * 0.6, pz = z + 0.2 + r3 * 0.6;
     if (id === 7) return r < DECOR.dry ? {k: 'weed0k', px, pz, rot: r2, s: 0.85 + r3 * 0.4} : null;

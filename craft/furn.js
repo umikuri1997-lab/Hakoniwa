@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 
 // 家具：n 名前・sz 置くマス（よこ,おく）・mat 素材（wood＝丸太・stone＝石のブロック。ほかは素材の物）・min せいれいが作る時間（時計の分。ゲームの time÷1.5）
+//   deco 絵のある物（JSON でなく DECO の形）・flat ぶつからない・wall かべにかける（うしろのマスがブロック）
 //   cat 一覧の分け方（FURNCAT）・box 箱のわくの数・ui タップしたときの画面・sit/sleep せいれいの使い方（あとのPR）・fixed こわせない・hand 作業台なしで作れる
 export const FURN = {
   wbench: {n: '作業台', cat: 'other', mat: {wood: 8, stone: 2}, min: 53, ui: 'bench', hand: true},
@@ -41,6 +42,11 @@ export const FURN = {
   sandbox: {n: '砂場', cat: 'toy', sz: [2, 1], mat: {wood: 11, stone: 11}, min: 93},
   seesaw: {n: 'シーソー', cat: 'toy', mat: {wood: 25}, min: 107},
   swing: {n: 'ブランコ', cat: 'toy', sz: [2, 1], mat: {wood: 12, shina: 4}, min: 107},
+  // 絵のある物（形は furn.js の DECO。flat＝ぶつからない・wall＝かべにかける）
+  rug1: {n: 'ひしがたラグ', cat: 'living', sz: [2, 2], mat: {nuno: 3}, min: 53, deco: 'rug', flat: true},
+  hoshirug: {n: 'ほしぞらのラグ', cat: 'living', sz: [2, 2], mat: {wood: 5}, min: 53, deco: 'rug', flat: true},
+  curtain1: {n: 'カーテン', cat: 'other', mat: {wood: 10, nuno: 2}, min: 53, deco: 'curtain', flat: true, wall: true},
+  paint2: {n: '葉っぱの額', cat: 'other', mat: {wood: 8}, min: 53, deco: 'paint', flat: true, wall: true},
   matyard: {n: '材料置き場', box: Infinity, ui: 'box', fixed: true},
 };
 export const FURNCAT = [['living', 'くらし'], ['cook', '料理・水'], ['other', 'しまう・はたらく'], ['env', 'まわり・あかり'], ['toy', '遊び']];   // 作業台の一覧の分け方
@@ -52,11 +58,57 @@ const FURNTIME = 0.6;                    // 自分が家具をこわす（しま
 const ICONPX = 144;                      // アイコンを描く大きさ（px。72にちぢめる）
 const GRAINK = 0.55;                     // はる絵（木目・石など）の明るさのちがいの強さ
 
+// ---- 絵のある物の形（1ブロック＝1マス。ぶつからない）。絵は craft/tex（tools/craft/make_tex.py） ----
+// 向き：うしろ（かべ）が z=0。ラグは、よこ w・おくゆき d
+const quad = (g, P, N, U) => { const o = g.p.length / 3; for (let i = 0; i < 4; i++) { g.p.push(...P[i]); g.n.push(...N); g.u.push(...U[i]); } g.i.push(o, o + 1, o + 2, o + 2, o + 1, o + 3); };
+const mk = g => { const b = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.Float32BufferAttribute(g.p, 3)); b.setAttribute('normal', new THREE.Float32BufferAttribute(g.n, 3)); b.setAttribute('uv', new THREE.Float32BufferAttribute(g.u, 2)); b.setIndex(g.i); return b; };
+const DECO = {
+  rug(id) {
+    const [w, d] = FURN[id].sz, h = 0.04, g = {p: [], n: [], u: [], i: []}, Z = [[0, 0], [0, 0], [0, 0], [0, 0]];   // ふちの面は、絵のすみの色
+    quad(g, [[0, h, d], [w, h, d], [0, h, 0], [w, h, 0]], [0, 1, 0], [[0, 0], [1, 0], [0, 1], [1, 1]]);
+    quad(g, [[0, h, d], [w, h, d], [0, 0, d], [w, 0, d]], [0, 0, 1], Z);
+    quad(g, [[w, h, 0], [0, h, 0], [w, 0, 0], [0, 0, 0]], [0, 0, -1], Z);
+    quad(g, [[0, h, 0], [0, h, d], [0, 0, 0], [0, 0, d]], [-1, 0, 0], Z);
+    quad(g, [[w, h, d], [w, h, 0], [w, 0, d], [w, 0, 0]], [1, 0, 0], Z);
+    return mk(g);
+  },
+  curtain(id) {
+    // かべのそばに、ひだのある布を たらす。上に、さお
+    const g = {p: [], n: [], u: [], i: []}, N = 20, W = 0.94, top = 0.98, bot = 0.06, z0 = 0.09;
+    const f = u => z0 + 0.05 * (0.5 - 0.5 * Math.cos(u * Math.PI * 2 * 4)), df = u => 0.05 * 0.5 * Math.sin(u * Math.PI * 8) * Math.PI * 8;
+    for (let k = 0; k <= N; k++) {
+      const u = k / N, x = 0.03 + W * u, nz = 1 / Math.hypot(1, df(u) / W), nx = -df(u) / W * nz;
+      for (const y of [top, bot]) { g.p.push(x, y, f(u)); g.n.push(nx, 0, nz); g.u.push(u, y === top ? 1 : 0); }
+      if (k) { const o = g.p.length / 3 - 4; g.i.push(o, o + 1, o + 2, o + 2, o + 1, o + 3); }
+    }
+    // さお
+    quad(g, [[0, top + 0.05, 0.13], [1, top + 0.05, 0.13], [0, top, 0.13], [1, top, 0.13]], [0, 0, 1], [[0, 1], [1, 1], [0, 1], [1, 1]]);
+    return mk(g);
+  },
+  paint(id) {
+    // 額：うすい板に、絵（うら表）
+    const g = {p: [], n: [], u: [], i: []}, a = 0.12, b = 0.88, y0 = 0.14, y1 = 0.86, t = 0.07;
+    quad(g, [[a, y1, t], [b, y1, t], [a, y0, t], [b, y0, t]], [0, 0, 1], [[0, 1], [1, 1], [0, 0], [1, 0]]);
+    quad(g, [[b, y1, 0], [a, y1, 0], [b, y0, 0], [a, y0, 0]], [0, 0, -1], [[0, 0], [0, 0], [0, 0], [0, 0]]);
+    quad(g, [[a, y1, 0], [b, y1, 0], [a, y1, t], [b, y1, t]], [0, 1, 0], [[0, 0], [0, 0], [0, 0], [0, 0]]);
+    quad(g, [[a, y0, t], [b, y0, t], [a, y0, 0], [b, y0, 0]], [0, -1, 0], [[0, 0], [0, 0], [0, 0], [0, 0]]);
+    quad(g, [[a, y1, 0], [a, y1, t], [a, y0, 0], [a, y0, t]], [-1, 0, 0], [[0, 0], [0, 0], [0, 0], [0, 0]]);
+    quad(g, [[b, y1, t], [b, y1, 0], [b, y0, t], [b, y0, 0]], [1, 0, 0], [[0, 0], [0, 0], [0, 0], [0, 0]]);
+    return mk(g);
+  },
+};
+const DECOTEX = {rug1: 'rug1', hoshirug: 'hoshirug', curtain1: 'curtain1', paint2: 'paint2'};
+function decoMaterial(id) {
+  const t = new THREE.TextureLoader().load('tex/' + DECOTEX[id] + '.png'); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  if (id === 'curtain1') { t.wrapS = THREE.RepeatWrapping; t.repeat.set(2, 1); }
+  return new THREE.MeshLambertMaterial({map: t, side: THREE.DoubleSide});
+}
+
 export function makeFurn(c) {
   // c：scene・renderer・ID（素材の名前 → もちものの番号：wood・stone・eda・shina・kasa・funba・nuno）・itemOf（家具の id → もちものの番号）
   //    get・solid・save()・plants（草のかたち）・hourAt・time()・sfx(名前,大きさ,高さ)・fx
   const {scene} = c;
-  const data = {}, geos = {};
+  const data = {}, geos = {}, decoMat = {};
   const grain = new THREE.TextureLoader().load('tex/fgrain.png');
   grain.wrapS = grain.wrapT = THREE.RepeatWrapping; grain.colorSpace = THREE.NoColorSpace; grain.anisotropy = 4;
   // 色は頂点の色、木目などは、場所から3つの向きの面にはる（はる絵の番号 aK：1 木目・2 石・3 しっくい・4 金属・5 木の皮）
@@ -70,6 +122,7 @@ export function makeFurn(c) {
   };
   async function load() {
     await Promise.all(Object.keys(FURN).map(async id => {
+      if (FURN[id].deco) { geos[id] = DECO[FURN[id].deco](id); geos[id].computeBoundingBox(); data[id] = {h: geos[id].boundingBox.max.y}; decoMat[id] = decoMaterial(id); return; }
       const d = await (await fetch('furn/' + id + '.json')).json();
       const n = d.c.length, P = new Float32Array(n * 9), C = new Float32Array(n * 9), K = new Float32Array(n * 3), col = new THREE.Color();
       for (let i = 0; i < n * 9; i++) P[i] = d.v[i] / 1000;
@@ -97,7 +150,7 @@ export function makeFurn(c) {
     return out;
   }
   function meshOf(id) {
-    const m = new THREE.Mesh(geos[id], mat); m.castShadow = m.receiveShadow = true; return m;
+    const m = new THREE.Mesh(geos[id], decoMat[id] || mat); m.castShadow = m.receiveShadow = true; return m;
   }
   function add(id, x, y, z, r, box) {
     const o = {id, x, y, z, r, cells: cellsOf(id, x, y, z, r), box: box || (FURN[id].box ? {} : null), g: new THREE.Group()};
@@ -115,8 +168,11 @@ export function makeFurn(c) {
     for (const od of orders.filter(od => od.at === o)) cancel(od);
   }
   const furnAt = (x, y, z) => at.get(key(x, y, z)) || null;
+  const blockAt = (x, y, z) => { const o = at.get(key(x, y, z)); return o && !FURN[o.id].flat ? o : null; };   // ぶつかる家具
   // 置けるか：どのマスもあいていて、下がブロック
+  const BACK = [[0, -1], [-1, 0], [0, 1], [1, 0]];   // 向き r のうしろ（0 正面が南 → うしろは北）
   function canPut(id, x, y, z, r) {
+    if (FURN[id].wall) { const [dx, dz] = BACK[r]; return !furnAt(x, y, z) && !c.solid(c.get(x, y, z)) && c.get(x, y, z) !== c.WATER && c.solid(c.get(x + dx, y, z + dz)); }
     return cellsOf(id, x, y, z, r).every(([a, b, d]) => !c.solid(c.get(a, b, d)) && c.get(a, b, d) !== c.WATER && c.solid(c.get(a, b - 1, d)) && !furnAt(a, b, d));
   }
 
@@ -206,7 +262,7 @@ export function makeFurn(c) {
     return out;
   }
   // 素材の物の形（手に持つ・落ちた物・アイコン）
-  const EDA = 0x8a6440, NUNO = 0xeeeadb;
+  const EDA = 0x8a6440, NUNO = 0xeeeadb, SEEDC = {clover: 0xd8cf9a, bellf: 0x7a5a9a, salvia: 0xb04040, lily: 0xe8a0b4};   // たねの色
   function itemModel(it) {
     if (FURN[it]) { const g = new THREE.Group(), m = meshOf(it), [w, d] = szOf(it); m.position.set(-w / 2, 0, -d / 2); g.add(m); return g; }
     const g = new THREE.Group();
@@ -217,12 +273,15 @@ export function makeFurn(c) {
     } else if (it === 'nuno') {
       const M = new THREE.MeshLambertMaterial({color: NUNO});
       for (let i = 0; i < 3; i++) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.62 - i * 0.03, 0.07, 0.42), M); m.position.y = 0.035 + i * 0.075; m.rotation.y = i * 0.05; g.add(m); }
+    } else if (it.startsWith('seed_')) {
+      const M = new THREE.MeshLambertMaterial({color: SEEDC[it.slice(5)]});
+      for (let i = 0; i < 5; i++) { const m = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), M); m.scale.set(1, 0.7, 1.6); m.position.set(Math.cos(i * 1.26) * 0.14, 0.05, Math.sin(i * 1.26) * 0.14); m.rotation.y = i; g.add(m); }
     } else {
       const k = {shina: 'weed0g', kasa: 'weed0k', funba: 'weedc'}[it], P = c.plants[k];
       if (P) for (const p of P) g.add(new THREE.Mesh(p.geo, p.mat));
     }
     return g;
   }
-  return {load, add, remove, furnAt, canPut, cellsOf, height, list, stores, stTotal, stPut, stTake, storeNear, boxPut, boxTake, boxHas, room, yard,
+  return {load, add, remove, furnAt, blockAt, canPut, cellsOf, height, list, stores, stTotal, stPut, stTake, storeNear, boxPut, boxTake, boxHas, room, yard,
     orders, ordersAt, orderFor, cancel, needMin, dump, restore, iconOf, itemModel, szOf, FURNTIME, BOXSTACK};
 }
