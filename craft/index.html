@@ -98,6 +98,22 @@ button.lackb{opacity:.45}
 #help .sub{border-top:1.5px solid rgba(255,255,255,.2);margin-top:14px;padding-top:12px}
 #hold{position:relative;overflow:hidden}
 #hold i{position:absolute;left:0;top:0;bottom:0;width:0;background:rgba(255,120,90,.5)}
+/* お話：下の会話・左上の目標・ゆめの幕 */
+#goal{position:fixed;left:10px;top:calc(96px + env(safe-area-inset-top));max-width:min(300px,calc(100vw - 20px));padding:8px 12px 9px;border-radius:12px;display:none;pointer-events:none;line-height:1.45}
+#goal small{display:block;font-size:12px;color:var(--muted);letter-spacing:.06em}
+#goal b{display:block;font-size:16px;color:var(--acc)}
+#goal span{display:block;font-size:13px;color:var(--muted)}
+#talk{position:fixed;z-index:7;left:50%;transform:translateX(-50%);bottom:calc(var(--s) + 26px + env(safe-area-inset-bottom));width:min(640px,calc(100vw - 20px));min-height:112px;padding:12px 16px 10px;border-radius:16px;display:none;cursor:pointer;animation:nyu .16s cubic-bezier(.2,.9,.3,1.2)}
+#talkWho{font-size:15px;font-weight:800;margin:0 0 4px;line-height:1.2}
+#talkTxt{margin:0;font-size:17px;line-height:1.65;min-height:3.3em}
+#talk::after{content:'つぎへ';position:absolute;right:16px;bottom:8px;font-size:13px;color:var(--muted);opacity:0}
+#talk.done::after{opacity:1;animation:blink 1.1s ease-in-out infinite}
+@keyframes blink{50%{opacity:.35}}
+#talkSkip{position:absolute;right:10px;top:8px;min-height:28px;font-size:12px;padding:0 10px;border-radius:14px}
+#dream{position:fixed;z-index:6;inset:0;display:none;pointer-events:none;opacity:0;transition:opacity 1.2s ease;background:radial-gradient(ellipse at 50% 55%,rgba(255,236,196,.35),rgba(120,82,40,.62) 85%);mix-blend-mode:normal;overflow:hidden}
+#dream.on{opacity:1}
+#dream i{position:absolute;top:-20px;border-radius:60% 40% 60% 40%;background:linear-gradient(135deg,#fff4e6,#f6b9b9);opacity:.85;animation:petal linear infinite}
+@keyframes petal{0%{transform:translate(0,-20px) rotate(0)}50%{transform:translate(40px,50vh) rotate(180deg)}100%{transform:translate(-20px,105vh) rotate(360deg)}}
 /* 知らせ：上から */
 #bubbles{position:fixed;inset:0;pointer-events:none;overflow:hidden}
 .bub{position:absolute;left:0;top:0;display:none;padding:5px 12px;border-radius:14px;font-size:15px;white-space:nowrap;transform-origin:50% 100%;will-change:transform}
@@ -168,6 +184,9 @@ button.lackb{opacity:.45}
   <div class="acts"><button id="start" class="pri">あそぶ</button><button id="qual"></button></div>
   <div class="sub"><p class="note">作ったものは、自動でのこります。</p><button id="hold">おしつづけて、作ったものをけす<i></i></button></div>
 </div></div>
+<div id="goal" class="pn"><small>もくひょう</small><b id="goalT"></b><span id="goalH"></span></div>
+<div id="dream"></div>
+<div id="talk" class="pn"><div id="talkWho"></div><p id="talkTxt"></p><button id="talkSkip">とばす</button></div>
 <div id="toast" class="pn"></div>
 <div id="err"></div>
 <script type="module" src="./main.js"></script>
