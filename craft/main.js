@@ -1,6 +1,7 @@
 // はこにわクラフト：ブロックをほる・置く・歩く。
 // ふつうのボクセルの作り：区画（16×16）ごとに、見える面だけをメッシュにする・角の暗さ（AO）・DDA でねらうブロック・体の箱で当たり。
 import * as THREE from 'three';
+import {LOOK, blockMaterial, makeWater, makeSky, makePost} from './gfx.js';
 import {Spirits} from '../js/3d/spirits.js';
 import {U} from '../js/3d/mats.js';
 import {ELS} from '../js/3d/look.js';
@@ -176,16 +177,25 @@ const sndTap = () => playU('click', 0.6);
 
 // ---- 3D ----
 const cv = $('cv');
-const renderer = new THREE.WebGLRenderer({canvas: cv, antialias: false});
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+const renderer = new THREE.WebGLRenderer({canvas: cv, antialias: false, powerPreference: 'high-performance'});
+// 画質：きれい（こまかい・ふちをなめらかに・こまかいかげ）／かるい
+const QUAL = {hi: {pr: 1.5, samples: 4, shadow: 2048}, lo: {pr: 1, samples: 0, shadow: 1024}};
+let qual = localStorage.getItem('hkcraft-q') || (matchMedia('(pointer:coarse)').matches ? 'lo' : 'hi');
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0x9ccbe8, 40, 90);
-const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 160);
+const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 400);
 camera.rotation.order = 'YXZ';
-const hemi = new THREE.HemisphereLight(0xffffff, 0x8a7a66, 1.6);
+const hemi = new THREE.HemisphereLight(0xffffff, 0x8a7a66, LOOK.hemi);
 scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xfff4e0, 1.5);
-scene.add(sun);
+const sun = new THREE.DirectionalLight(0xfff4e0, LOOK.sun);
+sun.castShadow = true;
+Object.assign(sun.shadow.camera, {left: -LOOK.shadowR, right: LOOK.shadowR, top: LOOK.shadowR, bottom: -LOOK.shadowR, near: 1, far: LOOK.shadowFar});
+sun.shadow.bias = -0.0012; sun.shadow.normalBias = 0.07;
+scene.add(sun, sun.target);
+const post = makePost(renderer);
+const sunDir = new THREE.Vector3(0.3, 1, 0.3).normalize();
+let shadowKey = '';
 
 // ---- 昼と夜 ----
 // 時刻の色：はこにわぐらしの DAYC（js/daycolor.js）の 3D の光の数字をそのまま写した物。
@@ -227,39 +237,11 @@ function lerpRow(tab, h, k) {
   const A = [].concat(a[k]), B = [].concat(b[k]);
   return A.map((v, j) => v + (B[j] - v) * t);
 }
-// 空：地平線から上へのぐらでーしょんの大きな球（カメラについてくる）
-const skyGeo = new THREE.SphereGeometry(150, 16, 12);
-skyGeo.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(skyGeo.attributes.position.count * 3), 3));
-const sky = new THREE.Mesh(skyGeo, new THREE.MeshBasicMaterial({vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false}));
-sky.renderOrder = -1;
-scene.add(sky);
-// 雲：ブロックの雲の層（ゆっくり流れる）
-const CLOUDY = 62;
-const cloudTex = (() => {
-  const c = document.createElement('canvas'); c.width = c.height = 64;
-  const g = c.getContext('2d');
-  // くりかえしてつながるように、8マスでまわりこむ値のノイズ（1マス＝8ドット）
-  const P = 8, hv = (i, j) => hash(((i % P) + P) % P, ((j % P) + P) % P, 91);
-  g.fillStyle = '#fff';
-  for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
-    const fx = x / 8, fy = y / 8, i = Math.floor(fx), j = Math.floor(fy), u = fx - i, w = fy - j;
-    const a = hv(i, j), b = hv(i + 1, j), c = hv(i, j + 1), d = hv(i + 1, j + 1);
-    const v = a + (b - a) * u + (c - a) * w + (a - b - c + d) * u * w;
-    if (v > 0.6) g.fillRect(x, y, 1, 1);
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter;
-  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(4, 4);
-  return t;
-})();
-const cloudMat = new THREE.MeshBasicMaterial({map: cloudTex, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide});
-const clouds = new THREE.Mesh(new THREE.PlaneGeometry(1024, 1024), cloudMat);   // 1マス＝4ブロック
-clouds.rotation.x = -Math.PI / 2;
-clouds.position.set(W / 2, CLOUDY, W / 2);
-scene.add(clouds);
-const nightEl = document.getElementById('night');
-const skyHor = new THREE.Color();
-function applyDay(under) {
+// 空（太陽・月・星）と雲（gfx.js）
+const sky = makeSky(scene);
+const skyHor = new THREE.Color(), skyTop = new THREE.Color(), dkCol = new THREE.Color();
+let dkNow = 0;
+function applyDay(under, now) {
   const h = hourAt(daySec);
   const S = lerpRow(DAYC, h, 'sun'), A = lerpRow(DAYC, h, 'amb'), K = lerpRow(DAYC, h, 'sky'), el = lerpRow(DAYC, h, 'el')[0];
   sun.color.setRGB(S[0] / 255, S[1] / 255, S[2] / 255, THREE.SRGBColorSpace);
@@ -269,26 +251,39 @@ function applyDay(under) {
   // 日は東（+x）から西へ。夜は月が同じ道を通る
   const day = h >= 6 && h < 18, a = ((day ? h - 6 : (h + 6) % 24) / 12) * Math.PI;
   const e = el * Math.PI / 180;
-  sun.position.set(Math.cos(a) * Math.cos(e), Math.sin(e), 0.3);
+  sunDir.set(Math.cos(a) * Math.cos(e), Math.sin(e), 0.3).normalize();
+  // かげ：自分のまわりだけ。場所は1ブロックごとに動かす（ちらつかない）。動いた・日が動いた・世界がかわったときだけ作りなおす
+  const tx = Math.round(pl.x), ty = Math.round(pl.y), tz = Math.round(pl.z);
+  sun.target.position.set(tx, ty, tz);
+  sun.position.copy(sun.target.position).addScaledVector(sunDir, LOOK.shadowFar / 2);
+  const sk = tx + ',' + ty + ',' + tz + ',' + Math.round(daySec / 2);
+  if (sk !== shadowKey) { shadowKey = sk; renderer.shadowMap.needsUpdate = true; }
   skyHor.setRGB(K[0] / 255, K[1] / 255, K[2] / 255, THREE.SRGBColorSpace);
-  const top = new THREE.Color().setRGB(K[3] / 255, K[4] / 255, K[5] / 255, THREE.SRGBColorSpace);
-  const pos = skyGeo.attributes.position, col = skyGeo.attributes.color;
-  for (let i = 0; i < pos.count; i++) {
-    const t = Math.max(0, Math.min(1, pos.getY(i) / 150 * 1.6));
-    const c = skyHor.clone().lerp(top, t);
-    col.setXYZ(i, c.r, c.g, c.b);
-  }
-  col.needsUpdate = true;
-  cloudMat.color.setRGB(S[0] / 255, S[1] / 255, S[2] / 255, THREE.SRGBColorSpace);
+  skyTop.setRGB(K[3] / 255, K[4] / 255, K[5] / 255, THREE.SRGBColorSpace);
+  dkNow = darkness(h);
+  const su = sky.u;
+  su.uHor.value.copy(skyHor); su.uTop.value.copy(skyTop); su.uT.value = now / 1000;
+  su.uSunDir.value.copy(sunDir); su.uMoonDir.value.copy(sunDir); su.uSunC.value.copy(sun.color);
+  su.uSunK.value = day ? 1 : 0; su.uMoonK.value = day ? 0 : 1; su.uStar.value = dkNow / DARKM;
+  sky.mesh.position.copy(camera.position);
+  sky.cu.uSunC.value.copy(sun.color); sky.cu.uAmbC.value.copy(hemi.color);
+  sky.cu.uOff.value.set(daySec * 0.8, 0);   // 雲は1秒に0.8ブロック流れる
+  sky.clouds.position.set(camera.position.x, LOOK.cloudY, camera.position.z);
   if (!under) scene.fog.color.copy(skyHor);
-  const d = darkness(h), dk = lerpRow(DK, h, 'c');
-  nightEl.style.background = `rgb(${dk.map(Math.round).join(',')})`;
-  nightEl.style.opacity = d.toFixed(3);
+  if (water) {
+    const wu = water.u;
+    wu.uT.value = now / 1000; wu.uSunDir.value.copy(sunDir); wu.uSunC.value.copy(sun.color).multiplyScalar(day ? 1 : 0.5); wu.uAmbC.value.copy(hemi.color);
+    wu.uHor.value.copy(skyHor); wu.uTop.value.copy(skyTop);
+    wu.fogColor.value.copy(scene.fog.color); wu.fogNear.value = scene.fog.near; wu.fogFar.value = scene.fog.far;
+  }
+  const dk = lerpRow(DK, h, 'c');
+  dkCol.setRGB(dk[0] / 255, dk[1] / 255, dk[2] / 255);   // 画面の仕上げで、sRGB のままかさねる
   return h;
 }
 
 const texNames = [...new Set(BL.slice(1).flatMap(b => b.all ? [b.all] : [b.top, b.side, b.bot]))];
 const tex = {}, mats = {};
+let water = null;
 function loadTex() {
   const ld = new THREE.TextureLoader();
   return Promise.all(texNames.map(n => new Promise((ok, ng) => ld.load('tex/' + n + '.png', t => {
@@ -302,13 +297,8 @@ function loadTex() {
 }
 function matFor(n) {
   if (mats[n]) return mats[n];
-  const isLeaf = n === 'leaves', isWater = n === 'water';
-  return (mats[n] = new THREE.MeshLambertMaterial({
-    map: tex[n], vertexColors: true,
-    alphaTest: isLeaf ? 0.5 : 0,
-    transparent: isWater, opacity: isWater ? 0.72 : 1, depthWrite: !isWater,
-    side: isWater ? THREE.DoubleSide : THREE.FrontSide,
-  }));
+  if (n === 'water') { water = makeWater(tex.water); return (mats[n] = water.mat); }
+  return (mats[n] = blockMaterial({map: tex[n], vertexColors: true, alphaTest: n === 'leaves' ? 0.5 : 0}));
 }
 
 // 面：dir＝向き、c＝4つの角（三角は 0,1,2 と 2,1,3）。u・v は絵の向き（世界の座標から）
@@ -345,17 +335,31 @@ function buildChunk(cx, cz) {
       const nx = x + f.d[0], ny = y + f.d[1], nz = z + f.d[2];
       if (!showFace(id, get(nx, ny, nz))) continue;
       const tn = faceTex(b, f.k);
-      const o = buf[tn] || (buf[tn] = {p: [], n: [], u: [], c: [], i: []});
+      const o = buf[tn] || (buf[tn] = {p: [], n: [], u: [], c: [], i: [], q: [], e: [], w: []});
       const base = o.p.length / 3;
       const ao = [];
       // 接する2つの向き
       const ax = f.d[0] ? [1, 2] : f.d[1] ? [0, 2] : [0, 1];
+      // 出っぱった辺（となりに同じ面がつづかない辺）：角のてりをつける
+      const ed = [0, 0, 0, 0];
+      if (!b.water && !b.cut) for (let k = 0; k < 4; k++) {
+        const s0 = [x, y, z]; s0[ax[k >> 1]] += k & 1 ? 1 : -1;
+        ed[k] = !opaque(get(s0[0], s0[1], s0[2])) && !opaque(get(s0[0] + f.d[0], s0[1] + f.d[1], s0[2] + f.d[2])) ? 1 : 0;
+      }
       for (const c of f.c) {
         const px = x + c[0], py = y + (lowTop && c[1] ? 0.88 : c[1]), pz = z + c[2];
         o.p.push(px, py, pz);
         o.n.push(f.d[0], f.d[1], f.d[2]);
         const uv = f.uv([px, py, pz]);
         o.u.push(uv[0], uv[1]);
+        o.q.push(c[ax[0]], c[ax[1]]); o.e.push(ed[0], ed[1], ed[2], ed[3]);
+        if (b.water) {
+          // 深さ（下につづく水の数）と、岸に近いか（この角のまわり4マスに、水でない物があるか）
+          let dep = 0; while (dep < 4 && get(x, y - 1 - dep, z) === WATER) dep++;
+          let shore = 0;
+          for (const ox of [-1, 0]) for (const oz of [-1, 0]) { const t = get(x + c[0] + ox, y, z + c[2] + oz); if (t !== WATER && t !== 0) shore = 1; }
+          o.w.push(dep / 4, shore);
+        }
         // 角の暗さ
         const s = [nx, ny, nz], s1 = s.slice(), s2 = s.slice(), s3 = s.slice();
         const o1 = c[ax[0]] ? 1 : -1, o2 = c[ax[1]] ? 1 : -1;
@@ -379,8 +383,10 @@ function buildChunk(cx, cz) {
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(o.u, 2));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(o.c, 3));
     geo.setIndex(o.i);
+    if (tn === 'water') geo.setAttribute('aW', new THREE.Float32BufferAttribute(o.w, 2));
+    else { geo.setAttribute('aQ', new THREE.Float32BufferAttribute(o.q, 2)); geo.setAttribute('aEdge', new THREE.Float32BufferAttribute(o.e, 4)); }
     const m = new THREE.Mesh(geo, matFor(tn));
-    if (tn === 'water') m.renderOrder = 1;
+    if (tn === 'water') m.renderOrder = 1; else { m.castShadow = true; m.receiveShadow = true; }
     g.add(m);
   }
   chunks[key] = g;
@@ -397,6 +403,7 @@ function setBlock(x, y, z, id) {
     if (X >= 0 && Z >= 0 && X < NC && Z < NC) todo.add(X + ',' + Z);
   }
   for (const k of todo) { const [a, b] = k.split(',').map(Number); buildChunk(a, b); }
+  renderer.shadowMap.needsUpdate = true;
   saveT = saveT || 1;
 }
 
@@ -797,6 +804,10 @@ const clockEl = $('clock');
 function openSheet(id) { $(id).style.display = 'flex'; paused = true; digging = false; if (document.pointerLockElement) document.exitPointerLock(); }
 function closeSheet(id) { $(id).style.display = 'none'; paused = false; last = performance.now(); if (!touchUI) cv.requestPointerLock?.(); }
 $('start').onclick = () => { audioStart(); closeSheet('help'); };
+const qualBtn = $('qual');
+const qualText = () => { qualBtn.textContent = '画質：' + (qual === 'hi' ? 'きれい' : 'かるい'); };
+qualBtn.onclick = () => { qual = qual === 'hi' ? 'lo' : 'hi'; localStorage.setItem('hkcraft-q', qual); qualText(); resize(); };
+qualText();
 // ボタンの音（シートの中・メニュー）
 document.addEventListener('click', e => { if (e.target.closest('button')) sndTap(); }, true);
 $('helpBtn').onclick = () => openSheet('help');
@@ -905,7 +916,11 @@ jb.addEventListener('touchcancel', () => { jumpHeld = false; });
 
 // ---- まわす ----
 function resize() {
+  const Q = QUAL[qual], pr = Math.min(devicePixelRatio || 1, Q.pr);
+  renderer.setPixelRatio(pr);
   renderer.setSize(innerWidth, innerHeight, false);
+  post.resize(Math.round(innerWidth * pr), Math.round(innerHeight * pr), Q.samples);
+  if (sun.shadow.mapSize.x !== Q.shadow) { sun.shadow.mapSize.set(Q.shadow, Q.shadow); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } renderer.shadowMap.needsUpdate = true; }
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
 }
@@ -933,19 +948,17 @@ function frame(now) {
   const under = get(Math.floor(camera.position.x), Math.floor(camera.position.y), Math.floor(camera.position.z)) === WATER;
   if (under) scene.fog.color.setHex(0x3f78a8);
   if (!paused) daySec += el;
-  const h = applyDay(under);
-  sky.position.copy(camera.position);
-  cloudTex.offset.x = (daySec * 0.8 / 256) % 1;   // 雲は1秒に0.8ブロック流れる（もよう1まい＝256ブロック）
-  clockEl.textContent = Math.floor(h) + ':' + String(Math.floor(h % 1 * 60)).padStart(2, '0');
   scene.fog.near = under ? 1 : 40; scene.fog.far = under ? 14 : 90;
+  const h = applyDay(under, now);
+  clockEl.textContent = Math.floor(h) + ':' + String(Math.floor(h % 1 * 60)).padStart(2, '0');
   if (saveT) { saveT += el; if (saveT > 2) save(); }
   // せいれいの色：ゲームと同じ光の数字（日なた・かげ・日の向き）
   camera.updateMatrixWorld();
   U.time.value = now / 1000;
-  U.sunV.value.copy(sun.position).normalize().transformDirection(camera.matrixWorldInverse);
+  U.sunV.value.copy(sunDir).transformDirection(camera.matrixWorldInverse);
   U.viewInv.value.setFromMatrix4(camera.matrixWorld);
   spDraw();
-  renderer.render(scene, camera);
+  post.render(scene, camera, null, {dk: dkNow, dkc: dkCol, under});
 }
 
 async function boot() {
@@ -967,7 +980,7 @@ async function boot() {
   spInit();
   resize();
   drawBar();
-  window.CRAFT = {get snd() { return Object.fromEntries(Object.entries(SBUF).map(([k, v]) => [k, v.filter(Boolean).length])); }, hourAt, setDay: v => { daySec = v; }, get, setBlock, pl, ray, chunks, world, look, get inv() { return inv; }, addItem, craft, RECIPES, sps, spRay, setView: (y, p) => { yaw = y; pitch = p; }, get spH() { return spH; }, spHop, digAt: (x, y, z) => { const got = get(x, y, z); setBlock(x, y, z, 0); addItem(BL[got].drop || got, 1); drawBar(); }};   // たしかめ用
+  window.CRAFT = {get snd() { return Object.fromEntries(Object.entries(SBUF).map(([k, v]) => [k, v.filter(Boolean).length])); }, hourAt, setDay: v => { daySec = v; }, get, setBlock, pl, ray, chunks, world, look, get inv() { return inv; }, addItem, craft, RECIPES, dbg: {scene, sun, renderer, camera, hemi}, sps, spRay, setView: (y, p) => { yaw = y; pitch = p; }, get spH() { return spH; }, spHop, digAt: (x, y, z) => { const got = get(x, y, z); setBlock(x, y, z, 0); addItem(BL[got].drop || got, 1); drawBar(); }};   // たしかめ用
   requestAnimationFrame(frame);
 }
 boot().catch(showErr);

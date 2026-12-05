@@ -10,7 +10,6 @@
 html,body{margin:0;height:100%;overflow:hidden;background:#9ccbe8;color:var(--ink);font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 *{border-radius:0}
 canvas#cv{display:block;width:100vw;height:100vh}
-#night{position:fixed;inset:0;pointer-events:none;opacity:0}
 #clock{position:fixed;left:50%;transform:translateX(-50%);top:calc(8px + env(safe-area-inset-top));background:var(--panel);padding:4px 10px;font-size:15px;font-variant-numeric:tabular-nums;pointer-events:none}
 #cross{position:fixed;left:50%;top:50%;width:22px;height:22px;margin:-11px 0 0 -11px;pointer-events:none}
 #cross:before,#cross:after{content:"";position:absolute;background:#fff;mix-blend-mode:difference}
@@ -56,7 +55,6 @@ button.lackb{opacity:.55}
 </head>
 <body>
 <canvas id="cv"></canvas>
-<div id="night"></div>
 <div id="cross"></div>
 <div id="prog"><i></i></div>
 <div id="hud">読みこみ中…</div>
@@ -80,7 +78,7 @@ button.lackb{opacity:.55}
   <p id="howTouch">【スマホ】左はんぶんをなぞる：歩く ／ 右はんぶんをなぞる：見まわす<br>右はんぶんを長おし：ほる ／ 右はんぶんをタップ：置く</p>
   <p>せいれいをクリック・タップすると、ぴょんとはねます。</p>
   <p>作ったものは、この機械に、自動でのこります。</p>
-  <p><button id="start">あそぶ</button></p>
+  <p><button id="start">あそぶ</button> <button id="qual"></button></p>
   <p><button id="hold">おしつづけて、はじめから（作ったものはきえる）<i></i></button></p>
 </div></div>
 <div id="toast"></div>
