@@ -39,6 +39,8 @@ button:active{background:var(--on);color:#fff}
 #grid .slot.hb{background:#ead6b0}
 #grid .slot:nth-child(9){margin-bottom:6px}
 .slot{position:relative}
+@keyframes pop{0%{transform:translateY(0)}40%{transform:translateY(-9px)}100%{transform:translateY(0)}}
+#bar .slot.pop{animation:pop .22s steps(6)}
 .slot .cnt{position:absolute;right:1px;bottom:0;font-size:15px;line-height:1;color:#fff;text-shadow:0 1px 0 #4a3a35}
 #pickName{font-weight:bold}
 #recipes .rc{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid rgba(74,58,53,.15);font-size:15px}
@@ -76,6 +78,7 @@ button.lackb{opacity:.55}
   <p>ブロックをほってあつめ、置いたり、作りかえたりして、すきなものを作ろう。</p>
   <p id="howPc">【パソコン】WASD：歩く ／ スペース：ジャンプ ／ マウス：見まわす<br>左クリックを長おし：ほる ／ 右クリック：置く ／ ホイール・1〜9：えらぶ ／ Esc：メニュー</p>
   <p id="howTouch">【スマホ】左はんぶんをなぞる：歩く ／ 右はんぶんをなぞる：見まわす<br>右はんぶんを長おし：ほる ／ 右はんぶんをタップ：置く</p>
+  <p>木としげみは、長おしでたたくと、たおれて丸太や葉が落ちます。落ちた物は、近づくとひろえます。</p>
   <p>せいれいをクリック・タップすると、ぴょんとはねます。</p>
   <p>作ったものは、この機械に、自動でのこります。</p>
   <p><button id="start">あそぶ</button> <button id="qual"></button></p>

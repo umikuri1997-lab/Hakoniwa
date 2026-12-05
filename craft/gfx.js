@@ -105,13 +105,13 @@ void main(){vec3 d=normalize(vD);float t=clamp(d.y*1.5,0.,1.);
   const cu = {uT: {value: 0}, uSunC: {value: new THREE.Color()}, uAmbC: {value: new THREE.Color()}, uOff: {value: new THREE.Vector2()}, uK: {value: 1}};
   const cm = new THREE.ShaderMaterial({
     uniforms: cu, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false,
-    vertexShader: 'varying vec2 vP;varying float vR;void main(){vP=position.xz;vec4 w=modelMatrix*vec4(position,1.);vR=length(w.xz-cameraPosition.xz);gl_Position=projectionMatrix*viewMatrix*w;}',
-    fragmentShader: `uniform float uT,uK;uniform vec3 uSunC,uAmbC;uniform vec2 uOff;varying vec2 vP;varying float vR;
+    vertexShader: 'varying vec2 vP;varying vec2 vWxz;void main(){vec4 w=modelMatrix*vec4(position,1.);vP=w.xz;vWxz=w.xz-cameraPosition.xz;gl_Position=projectionMatrix*viewMatrix*w;}',
+    fragmentShader: `uniform float uT,uK;uniform vec3 uSunC,uAmbC;uniform vec2 uOff;varying vec2 vP;varying vec2 vWxz;
 ${NOISE}
 void main(){vec2 p=(vP+uOff)/46.;float n=fbm3(p)+.5*fbm3(p*2.7+11.)-.25;
   float a=smoothstep(.52,.74,n);float core=smoothstep(.6,.95,n);
   vec3 col=mix(uAmbC*.85+uSunC*.25,uAmbC*.6+uSunC*.75,core);
-  a*=uK*.92*(1.-smoothstep(260.,420.,vR));if(a<.01)discard;gl_FragColor=vec4(col,a);}`,
+  a*=uK*.92*(1.-smoothstep(260.,420.,length(vWxz)));if(a<.01)discard;gl_FragColor=vec4(col,a);}`,
   });
   const cg = new THREE.PlaneGeometry(900, 900); cg.rotateX(-Math.PI / 2);
   const clouds = new THREE.Mesh(cg, cm); clouds.position.y = LOOK.cloudY; clouds.renderOrder = -5; clouds.frustumCulled = false;
@@ -127,6 +127,7 @@ export function makePost(renderer) {
   const half = renderer.capabilities.isWebGL2 && (renderer.extensions.has('EXT_color_buffer_half_float') || renderer.extensions.has('EXT_color_buffer_float'));
   const type = half ? THREE.HalfFloatType : THREE.UnsignedByteType;
   let main = null, a = null, b = null;
+  const stats = {tris: 0, calls: 0};   // たしかめ用：世界を描いた三角の数・描く回数
   const bright = pass(`uniform sampler2D t;varying vec2 vUv;void main(){vec3 c=texture2D(t,vUv).rgb;float l=max(c.r,max(c.g,c.b));gl_FragColor=vec4(c*max(l-${LOOK.bloomCut.toFixed(2)},0.)/max(l,1e-4),1.);}`, {t: {value: null}});
   const blur = pass(`uniform sampler2D t;uniform vec2 d;varying vec2 vUv;void main(){vec3 c=texture2D(t,vUv).rgb*.227;
     c+=(texture2D(t,vUv+d*1.385).rgb+texture2D(t,vUv-d*1.385).rgb)*.316;c+=(texture2D(t,vUv+d*3.231).rgb+texture2D(t,vUv-d*3.231).rgb)*.0703;gl_FragColor=vec4(c,1.);}`, {t: {value: null}, d: {value: new THREE.Vector2()}});
@@ -150,6 +151,7 @@ void main(){vec3 c=texture2D(t,vUv).rgb,bl=texture2D(b,vUv).rgb;
   // scenes：[世界, 手に持った物]。あとの物は、奥行きをけしてから上に描く
   function render(scene, camera, over, o) {
     renderer.setRenderTarget(main); renderer.autoClear = true; renderer.render(scene, camera);
+    stats.tris = renderer.info.render.triangles; stats.calls = renderer.info.render.calls;
     if (over) { renderer.autoClear = false; renderer.clearDepth(); renderer.render(over, camera); renderer.autoClear = true; }
     bright.m.uniforms.t.value = main.texture; draw(a, bright.s);
     for (let i = 0; i < 2; i++) {
@@ -159,5 +161,5 @@ void main(){vec3 c=texture2D(t,vUv).rgb,bl=texture2D(b,vUv).rgb;
     const f = fin.m.uniforms; f.t.value = main.texture; f.b.value = a.texture; f.uDk.value = o.dk; f.uDkC.value.copy(o.dkc); f.uUnder.value = o.under ? 1 : 0;
     draw(null, fin.s);
   }
-  return {resize, render};
+  return {resize, render, stats};
 }
