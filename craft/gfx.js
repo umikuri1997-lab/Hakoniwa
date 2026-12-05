@@ -3,13 +3,15 @@ import * as THREE from 'three';
 
 // 見た目の数字
 export const LOOK = {
-  edge: 0.3, edgeW: 0.085,               // ブロックの出っぱった角のてり（明るさ・はば：ブロックの割合）
+  edge: 0.22, edgeW: 0.07,                // ブロックの出っぱった角のてり（明るさ・はば：ブロックの割合）
+  bevW: 0.085, bevK: 0.85, seam: 0.2,     // 角のベベル（はば：ブロックの割合・かたむき）・となりのブロックとのみぞの暗さ
+  caustic: 0.55,                          // 水の底の光のあみ目の明るさ
   hemi: 0.66, sun: 0.85,                  // 空の光・日の光の強さ
   shadowR: 30, shadowFar: 130,           // かげを作るはんい（自分のまわり・ブロック）
   bloom: 0.55, bloomCut: 0.92,           // にじむ光（こさ・これより明るい所がにじむ）
   vig: 0.28, sat: 1.1, contrast: 1.04,   // 四すみの暗さ・あざやかさ・こさ
   waveH: 0.03,                           // 水面のゆれの高さ（ブロック）
-  cloudY: 62,
+  cloudY: 96,
 };
 
 const NOISE = `
@@ -18,17 +20,30 @@ float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hk1(i
 float fbm3(vec2 p){return vn(p)*.5+vn(p*2.03+7.1)*.3+vn(p*4.1+3.3)*.2;}
 `;
 
-// ---- ブロックの面：ランバート＋出っぱった角のてり（aQ：面の中の場所 0〜1、aEdge：4つの辺が出っぱりか） ----
+// ---- ブロックの面：ランバート＋角のベベル（面のふちで法線をかたむける）＋出っぱった角のてり＋水の底の光のあみ目
+// aQ：x・y＝面の中の場所 0〜1、z＝水の底か。aEdge：4つの辺が出っぱりか
+export const BLKU = {uT: {value: 0}, uSea: {value: 0}};
 export function blockMaterial(o) {
   const m = new THREE.MeshLambertMaterial(o);
   m.shadowSide = THREE.FrontSide;   // かげは表の面で作る（中の面のないブロックの形は、裏の面だとすきまから光がもれる）
   m.onBeforeCompile = sh => {
-    sh.vertexShader = 'attribute vec2 aQ;attribute vec4 aEdge;varying vec2 vQ;varying vec4 vEdge;\n' + sh.vertexShader.replace('void main() {', 'void main() {\nvQ=aQ;vEdge=aEdge;');
-    sh.fragmentShader = 'varying vec2 vQ;varying vec4 vEdge;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+    sh.uniforms.uT = BLKU.uT; sh.uniforms.uSea = BLKU.uSea;
+    sh.vertexShader = 'attribute vec3 aQ;attribute vec4 aEdge;varying vec3 vQ;varying vec4 vEdge;varying vec3 vWP;\n' + sh.vertexShader.replace('void main() {', 'void main() {\nvQ=aQ;vEdge=aEdge;vWP=(modelMatrix*vec4(position,1.)).xyz;');
+    sh.fragmentShader = 'uniform float uT,uSea;varying vec3 vQ;varying vec4 vEdge;varying vec3 vWP;\n' + NOISE + sh.fragmentShader
+      .replace('#include <color_fragment>', `#include <color_fragment>
   {float d=1.;if(vEdge.x>.5)d=min(d,vQ.x);if(vEdge.y>.5)d=min(d,1.-vQ.x);if(vEdge.z>.5)d=min(d,vQ.y);if(vEdge.w>.5)d=min(d,1.-vQ.y);
-   diffuseColor.rgb*=1.+${LOOK.edge.toFixed(3)}*(1.-smoothstep(0.,${LOOK.edgeW.toFixed(3)},d));}`);
+   diffuseColor.rgb*=1.+${LOOK.edge.toFixed(3)}*(1.-smoothstep(0.,${LOOK.edgeW.toFixed(3)},d));
+   float s=1.;if(vEdge.x<.5)s=min(s,vQ.x);if(vEdge.y<.5)s=min(s,1.-vQ.x);if(vEdge.z<.5)s=min(s,vQ.y);if(vEdge.w<.5)s=min(s,1.-vQ.y);
+   diffuseColor.rgb*=1.-${LOOK.seam.toFixed(3)}*(1.-smoothstep(0.,${(LOOK.bevW * 0.45).toFixed(3)},s));
+   if(vQ.z>.5){vec2 cp=vWP.xz+vWP.y*.35;float ca=pow(1.-abs(vn(cp*1.1+uT*.33)-vn(cp*1.1-uT*.27+5.3))*2.,7.);
+     diffuseColor.rgb*=mix(vec3(.62,.8,.9),vec3(1.),clamp((vWP.y-uSea+9.)/9.,0.,1.))*(1.+${LOOK.caustic.toFixed(3)}*ca*vQ.z);}}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+  {vec3 q0=dFdx(vViewPosition),q1=dFdy(vViewPosition);vec2 s0=dFdx(vQ.xy),s1=dFdy(vQ.xy);float det=s0.x*s1.y-s1.x*s0.y;
+   if(abs(det)>1e-9){vec3 Tq=normalize((q1*s0.y-q0*s1.y)/det),Bq=normalize((q0*s1.x-q1*s0.x)/det);
+    float w=${LOOK.bevW.toFixed(3)};vec2 bv=vec2(smoothstep(w,0.,1.-vQ.x)-smoothstep(w,0.,vQ.x),smoothstep(w,0.,1.-vQ.y)-smoothstep(w,0.,vQ.y));
+    normal=normalize(normal+(Tq*bv.x+Bq*bv.y)*${LOOK.bevK.toFixed(3)});}}`);
   };
-  m.customProgramCacheKey = () => 'blk' + (o.alphaTest ? 'a' : '');
+  m.customProgramCacheKey = () => 'blk2' + (o.alphaTest ? 'a' : '');
   return m;
 }
 

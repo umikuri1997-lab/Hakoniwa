@@ -1,90 +1,252 @@
-"""ブロックのゲーム（craft/）の面の絵を作る。
-もとは、はこにわぐらしの地面・床の絵（tools/art/textures/game。ゲームのチップの写し）と、CC0 のテクスチャ。
-1ブロック＝32ドット（ゲームの1マスと同じ）。どの絵も、そのままくりかえしてつながる。
+#!/usr/bin/env python3
+"""はこにわクラフト（craft/）のブロックの面の絵を、コードで作る（ドットでない、ぬった感じの絵）。
+1ブロック＝128px。どの絵も256px（2ブロックぶん）で、くりかえしてつながる。水の絵（water.png）は作らない。
 動かし方：python3 tools/craft/make_tex.py  → craft/tex/*.png
 """
-import os, random
-from PIL import Image
+import os
+import numpy as np
+from PIL import Image, ImageFilter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-T = os.path.join(ROOT, 'tools/art/textures')
-G = os.path.join(T, 'game')
 OUT = os.path.join(ROOT, 'craft/tex')
-os.makedirs(OUT, exist_ok=True)
+N = 256          # 絵の大きさ（2ブロック）
+B = 128          # 1ブロック
+yy, xx = np.mgrid[0:N, 0:N].astype(np.float32)
 
 
-def load(p):
-    return Image.open(p).convert('RGBA')
+def noise(cells, seed, cy=None):
+    """くりかえしてつながる、なめらかなノイズ（0〜1）。cells＝こうしの数"""
+    cy = cy or cells
+    g = np.random.RandomState(seed).rand(cy, cells).astype(np.float32)
+    fx, fy = xx * cells / N, yy * cy / N
+    x0, y0 = np.floor(fx).astype(int), np.floor(fy).astype(int)
+    u, v = fx - x0, fy - y0
+    u, v = u * u * (3 - 2 * u), v * v * (3 - 2 * v)
+    x1, y1 = (x0 + 1) % cells, (y0 + 1) % cy
+    x0 %= cells; y0 %= cy
+    return g[y0, x0] * (1 - u) * (1 - v) + g[y0, x1] * u * (1 - v) + g[y1, x0] * (1 - u) * v + g[y1, x1] * u * v
 
 
-def mix(names, n=4, seed=1):
-    """1マスの絵（どの順でもつながる物）を n×n にならべる。"""
-    rnd = random.Random(seed)
-    tiles = [load(os.path.join(G, f)) for f in names]
-    im = Image.new('RGBA', (32 * n, 32 * n))
-    for y in range(n):
-        for x in range(n):
-            im.paste(rnd.choice(tiles), (x * 32, y * 32))
-    return im
+def fbm(cells, seed, oct=4, cy=None):
+    t = 0; a = 1; s = 0
+    for i in range(oct):
+        t = t + noise(cells << i, seed + i * 17, (cy << i) if cy else None) * a; s += a; a *= 0.5
+    return t / s
 
 
-def shrink(path, px, crop=None):
-    """大きなCC0の絵を、色の平均でドットの大きさにちぢめる（くりかえしてつながるまま）。"""
-    im = load(path)
-    if crop:
-        im = im.crop(crop)
-    return im.resize((px, px), Image.BOX)
+def voronoi(n, seed, jit=1.0, grid=None):
+    """くりかえしてつながるボロノイ。かえす物：いちばん近い点までのきょり・2ばんめとの差（0がさかいめ）・点の番号"""
+    r = np.random.RandomState(seed)
+    if grid:
+        gx, gy = grid
+        px = (np.tile(np.arange(gx), gy) + 0.5 + (r.rand(gx * gy) - 0.5) * jit) * N / gx
+        py = (np.repeat(np.arange(gy), gx) + 0.5 + (r.rand(gx * gy) - 0.5) * jit) * N / gy
+    else:
+        px, py = r.rand(n) * N, r.rand(n) * N
+    d1 = np.full((N, N), 1e9, np.float32); d2 = d1.copy(); idn = np.zeros((N, N), int)
+    for i, (x, y) in enumerate(zip(px, py)):
+        dx = np.abs(xx - x); dx = np.minimum(dx, N - dx)
+        dy = np.abs(yy - y); dy = np.minimum(dy, N - dy)
+        d = np.hypot(dx, dy)
+        m = d < d1
+        d2 = np.where(m, d1, np.minimum(d2, d)); idn = np.where(m, i, idn); d1 = np.where(m, d, d1)
+    return d1, d2 - d1, idn
 
 
-def save(im, name):
+def ss(a, b, x):
+    t = np.clip((x - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def ramp(t, cols):
+    """t（0〜1）を、色のならびでぬる"""
+    cols = np.array(cols, np.float32); k = len(cols) - 1
+    t = np.clip(t, 0, 1) * k; i = np.minimum(t.astype(int), k - 1); f = (t - i)[..., None]
+    return cols[i] * (1 - f) + cols[i + 1] * f
+
+
+def painted(t, steps=5, soft=0.35):
+    """ノイズを、ふででぬったような、ゆるい段にする"""
+    q = t * steps; f = q - np.floor(q)
+    return (np.floor(q) + ss(0.5 - soft, 0.5 + soft, f)) / steps
+
+
+def per_id(idn, seed, lo=0.0, hi=1.0):
+    r = np.random.RandomState(seed).rand(idn.max() + 1).astype(np.float32)
+    return lo + r[idn] * (hi - lo)
+
+
+def save(rgb, name, alpha=None, blur=0.6):
+    a = np.clip(rgb, 0, 255).astype(np.uint8)
+    im = Image.fromarray(a, 'RGB')
+    if blur:   # つなぎめをまたいで、少しだけぼかす
+        big = Image.new('RGB', (N * 3, N * 3))
+        for j in range(3):
+            for i in range(3):
+                big.paste(im, (i * N, j * N))
+        im = big.filter(ImageFilter.GaussianBlur(blur)).crop((N, N, N * 2, N * 2))
+    if alpha is not None:
+        im.putalpha(Image.fromarray(np.clip(alpha * 255, 0, 255).astype(np.uint8), 'L'))
     im.save(os.path.join(OUT, name + '.png'))
 
 
-grass = load(os.path.join(G, 'tex-grass.png'))
-dirt = mix(['ground_%d.png' % i for i in range(8)], 4, 7)
+def norm(t):
+    return (t - t.min()) / (t.max() - t.min() + 1e-6)
+
+
+def grass_rgb(seed=1):
+    t = painted(norm(fbm(4, seed, 4)), 5)
+    c = ramp(t, [(92, 150, 58), (112, 172, 64), (128, 188, 72), (150, 204, 86)])
+    # 草の葉：短い明るい線と暗い線
+    r = np.random.RandomState(seed + 5)
+    lay = np.zeros((N, N), np.float32)
+    for _ in range(520):
+        x, y, L, s = r.randint(N), r.randint(N), r.randint(5, 11), r.choice([-1.0, 1.0]) * r.uniform(0.5, 1)
+        lean = r.uniform(-0.35, 0.35)
+        for k in range(L):
+            lay[(y - k) % N, int(x + lean * k) % N] += s * (1 - k / L)
+    lay = (np.asarray(Image.fromarray(np.clip(lay * 60 + 128, 0, 255).astype(np.uint8), 'L').filter(ImageFilter.GaussianBlur(0.8)), np.float32) - 128) / 60
+    return c * (1 + 0.16 * np.clip(lay, -1, 1))[..., None]
+
+
+def dirt_rgb(seed=2, cols=((118, 84, 56), (140, 102, 70), (158, 118, 82), (172, 132, 94))):
+    t = painted(norm(fbm(5, seed, 4)), 4)
+    c = ramp(t, cols)
+    d1, e, idn = voronoi(70, seed + 3)
+    peb = (1 - ss(2.5, 5.5, d1)) * (per_id(idn, seed + 4) > 0.45)
+    shade = per_id(idn, seed + 6, -0.2, 0.22)
+    return c * (1 + peb * shade)[..., None]
+
+
+def stone_rgb(seed=3, base=((112, 114, 116), (132, 133, 134), (150, 150, 148), (166, 165, 160))):
+    t = painted(norm(fbm(3, seed, 5)), 5, 0.45)
+    c = ramp(t, base)
+    d1, e, idn = voronoi(18, seed + 2)
+    crack = 1 - ss(0.0, 2.2, e)
+    crack *= ss(0.45, 0.6, noise(6, seed + 8))          # ひびは、ところどころ
+    speck = ss(0.78, 0.9, noise(64, seed + 9)) * 0.06
+    return c * (1 - 0.3 * crack + speck)[..., None]
+
+
+def cells_rgb(n, seed, cols, gap=3.0, mortar=(96, 92, 88), grid=None, jit=0.8, bevel=7.0):
+    """石だたみ・砂利：ボロノイの石と、そのあいだのみぞ"""
+    d1, e, idn = voronoi(n, seed, jit, grid)
+    tone = per_id(idn, seed + 1)
+    c = ramp(tone, cols) * (0.93 + 0.14 * norm(fbm(8, seed + 2, 3)))[..., None]
+    top = ss(gap, gap + bevel, e)                       # 石のふちは少し暗く、まん中は明るい
+    c = c * (0.8 + 0.2 * top)[..., None]
+    m = ss(gap - 1.2, gap, e)[..., None]
+    return np.array(mortar, np.float32) * (1 - m) + c * m
+
+
+def planks_rgb(seed, cols, rows=8, dark=0.55):
+    """木の板：横むきの板。木目は横にのびたノイズ。板ごとに色がちがい、つぎめがずれる"""
+    h = N / rows
+    row = np.floor(yy / h).astype(int)
+    r = np.random.RandomState(seed)
+    tone = r.rand(rows).astype(np.float32)[row]
+    grain = norm(fbm(3, seed + 1, 4, cy=48))
+    grain = np.take_along_axis(grain, ((xx + r.randint(0, N, rows)[row]) % N).astype(int), 1)
+    c = ramp(np.clip(tone * 0.6 + grain * 0.5, 0, 1), cols)
+    fy = yy - row * h
+    seam = 1 - ss(0.0, 2.0, np.minimum(fy, h - fy))
+    off = r.randint(0, N, rows)[row]
+    fx = (xx + off) % B
+    end = 1 - ss(0.0, 1.6, np.minimum(fx, B - fx))
+    hi = ss(h - 5, h - 2, h - fy) * 0 + (1 - ss(2.0, 5.0, fy)) * 0.08   # 板の上のふちの明るさ
+    return c * (1 - dark * np.maximum(seam, end) + hi)[..., None]
+
+
+def grid_rgb(seed, cols, cw, chh, gap, mortar, shift=0.5):
+    """レンガ・石の床：ます目。shift＝行ごとのずれ（ますのはばの割合）"""
+    row = np.floor(yy / chh).astype(int)
+    fx = xx + (row % 2) * cw * shift
+    col = np.floor(fx / cw).astype(int) % int(N / cw)
+    idn = row * 64 + col
+    r = np.random.RandomState(seed).rand(64 * 64).astype(np.float32)
+    tone = r[idn]
+    lx, ly = fx % cw, yy % chh
+    e = np.minimum(np.minimum(lx, cw - lx), np.minimum(ly, chh - ly))
+    c = ramp(np.clip(tone * 0.75 + norm(fbm(6, seed + 1, 3)) * 0.35, 0, 1), cols)
+    c = c * (0.86 + 0.14 * ss(gap, gap + 6, e))[..., None]
+    m = ss(gap - 1.0, gap + 0.4, e)[..., None]
+    mc = np.array(mortar, np.float32) * (0.94 + 0.1 * noise(32, seed + 3))[..., None]
+    return mc * (1 - m) + c * m
+
+
+os.makedirs(OUT, exist_ok=True)
+grass = grass_rgb()
+dirt = dirt_rgb()
 save(grass, 'grass')
 save(dirt, 'dirt')
-save(load(os.path.join(G, 'tex-dry.png')), 'dry')
-save(load(os.path.join(G, 'tex-granite.png')), 'granite')
-save(load(os.path.join(G, 'stone_2x2.png')), 'cobble')
-save(mix(['gravel_%d.png' % i for i in range(4)], 4, 3), 'gravel')
-save(mix(['path_%d.png' % i for i in range(4)], 4, 5), 'path')
-save(load(os.path.join(G, 'tex-planks.png')), 'planks')
-save(load(os.path.join(G, 'brick_2x2.png')), 'brick')
-save(load(os.path.join(G, 'stonefloor_4x4.png')), 'stonefloor')
-save(load(os.path.join(G, 'herrfloor_2x2.png')), 'herrfloor')
-save(load(os.path.join(G, 'carpet.png')), 'carpet')
-save(load(os.path.join(G, 'tex-water.png')), 'water')
 
-# 丸太：横は木の皮（Bark001。すじが横むきなので、たてにまわす）、上下は木目（Wood049）
-bark = load(os.path.join(T, 'bark001.png')).rotate(90, expand=True)
-bark = bark.crop((0, 0, min(bark.size), min(bark.size))).resize((64, 64), Image.BOX)
-save(bark, 'log')
-save(shrink(os.path.join(T, 'wood049.png'), 64), 'logtop')
-
-# 葉：Moss002 をちぢめ、暗い所をすきまにする（ブロックの葉のふつうの作り）
-leaf = shrink(os.path.join(T, 'moss002.png'), 64)
-px = leaf.load()
-lum = sorted(sum(px[x, y][:3]) for y in range(64) for x in range(64))
-cut = lum[len(lum) * 3 // 10]  # いちばん暗い3わりを、すきまに
-for y in range(64):
-    for x in range(64):
-        r, g, b, a = px[x, y]
-        if r + g + b < cut:
-            px[x, y] = (r, g, b, 0)
-save(leaf, 'leaves')
-
-# 草のブロックの横：土の上に、草地のふちをぎざぎざにかさねる（1ブロックの高さ32×はば128）
-side = Image.new('RGBA', (128, 32))
-for i in range(4):
-    side.paste(dirt.crop((i * 32, 0, i * 32 + 32, 32)), (i * 32, 0))
-rnd = random.Random(11)
-gp = grass.load()
-sp = side.load()
-for x in range(128):
-    depth = 5 + rnd.choice([0, 1, 1, 2, 3])
-    for y in range(depth):
-        sp[x, y] = gp[x % 224, y]
-    sp[x, depth] = tuple(int(c * .8) for c in gp[x % 224, depth][:3]) + (255,)
+# 草のブロックの横：土の上に、草がたれる（ふちは、ゆるい波）
+edge = 26 + 16 * norm(fbm(10, 21, 3))[0] + 7 * np.sin(np.arange(N) * 2 * np.pi * 9 / N)
+side = np.zeros((N, N, 3), np.float32)
+for by in range(2):
+    y = yy - by * B
+    m = (ss(-1.5, 1.5, edge[None, :] - y) * (y >= 0) * (y < B))[..., None]
+    sh = (ss(0, 7, y - edge[None, :]) * 0.3 + 0.7)[..., None]          # 草のすぐ下は、かげ
+    part = dirt * sh * (1 - m) + grass * (0.9 + 0.1 * ss(0, 14, edge[None, :] - y))[..., None] * m
+    sel = ((y >= 0) & (y < B))[..., None]
+    side = np.where(sel, part, side)
 save(side, 'grass_side')
+
+save(stone_rgb(), 'granite')
+save(cells_rgb(0, 4, [(104, 104, 104), (128, 127, 124), (150, 148, 142), (166, 162, 154)], grid=(4, 4), jit=0.75), 'cobble')
+save(cells_rgb(0, 5, [(128, 118, 108), (156, 146, 134), (182, 170, 154), (204, 192, 176)], gap=1.6, mortar=(110, 100, 90), grid=(14, 14), jit=0.9, bevel=3.0), 'gravel')
+save(dirt_rgb(6, ((176, 134, 94), (192, 150, 108), (206, 164, 120), (216, 176, 132))), 'path')
+# かわいた土：うすいひび
+dry = dirt_rgb(7, ((196, 158, 114), (210, 172, 128), (222, 186, 142), (232, 198, 156)))
+_, e, _ = voronoi(0, 8, 0.9, (5, 5))
+save(dry * (1 - 0.32 * (1 - ss(0.0, 2.0, e)))[..., None], 'dry')
+# 砂：風のすじ
+t = painted(norm(fbm(3, 9, 4)), 4)
+rip = np.sin((yy + 14 * fbm(3, 10, 3)) * 2 * np.pi * 10 / N) * 0.5 + 0.5
+save(ramp(t, [(214, 194, 140), (226, 208, 154), (236, 220, 168), (244, 230, 184)]) * (0.965 + 0.05 * rip)[..., None] * (1 + ss(0.8, 0.92, noise(96, 11)) * 0.05)[..., None], 'sand')
+# 雪
+t = painted(norm(fbm(3, 12, 4)), 4)
+save(ramp(t, [(212, 226, 240), (228, 238, 247), (240, 246, 251), (250, 252, 254)]), 'snow')
+save(planks_rgb(13, [(150, 108, 68), (172, 128, 84), (192, 148, 100), (208, 166, 116)]), 'planks')
+
+# 丸太の横：たてのすじ（木の皮）
+g = norm(fbm(24, 14, 4, cy=3))
+groove = 1 - ss(0.0, 0.16, np.abs(norm(fbm(14, 15, 3, cy=2)) - 0.5))
+bark = ramp(painted(g, 4), [(84, 62, 44), (104, 78, 54), (124, 94, 66), (140, 108, 78)]) * (1 - 0.34 * groove)[..., None]
+save(bark, 'log')
+# 丸太の上：年輪（1ブロックごと）
+lx, ly = xx % B - B / 2 + 0.5, yy % B - B / 2 + 0.5
+rad = np.hypot(lx, ly) + 3 * (fbm(6, 16, 3) - 0.5) * 2
+ring = np.sin(rad * 2 * np.pi / 9) * 0.5 + 0.5
+top = ramp(0.25 + ring * 0.5, [(160, 120, 76), (188, 148, 98), (212, 174, 122)])
+rim = ss(B / 2 - 9, B / 2 - 6, np.maximum(np.abs(lx), np.abs(ly)))[..., None]
+save(top * (1 - rim) + bark * 0.9 * rim, 'logtop')
+
+# 葉：まるい葉のかさなり（すきまは透明）
+d1, e, idn = voronoi(0, 17, 0.9, (9, 9))
+leaf = ramp(per_id(idn, 18) * 0.7 + 0.3 * ss(0, 12, e), [(46, 96, 40), (66, 124, 48), (88, 150, 58), (116, 176, 70)])
+hole = (per_id(idn, 19) < 0.24).astype(np.float32)
+save(leaf, 'leaves', alpha=1 - hole * ss(0.5, 2.0, e), blur=0.5)
+
+save(grid_rgb(20, [(160, 84, 60), (180, 98, 70), (196, 112, 80), (208, 128, 94)], 64, 32, 3.0, (214, 200, 180)), 'brick')
+save(grid_rgb(21, [(140, 140, 140), (158, 157, 154), (174, 172, 168), (188, 186, 180)], 64, 64, 2.5, (112, 110, 106), shift=0), 'stonefloor')
+
+# ヘリンボーンの床：2まいずつ、たて・よこを入れかえた板
+cell = 64
+cx, cy = np.floor(xx / cell).astype(int), np.floor(yy / cell).astype(int)
+horiz = (cx + cy) % 2 == 0
+u = np.where(horiz, yy % cell, xx % cell); v = np.where(horiz, xx % cell, yy % cell)
+strip = np.floor(u / 16).astype(int)
+tone = np.random.RandomState(22).rand(16, 16, 4).astype(np.float32)[cy % 16, cx % 16, strip]
+e = np.minimum(np.minimum(u % 16, 16 - u % 16), np.minimum(v, cell - v))
+gr = norm(fbm(40, 23, 3, cy=4)); gr = np.where(horiz, gr, gr.T)
+herr = ramp(np.clip(tone * 0.7 + gr * 0.4, 0, 1), [(84, 44, 26), (106, 58, 34), (128, 74, 44), (146, 90, 56)])
+save(herr * (0.62 + 0.38 * ss(0.3, 2.2, e))[..., None], 'herrfloor')
+
+# じゅうたん：織り目と、ひし形のもよう
+wv = (np.sin(xx * np.pi / 2) * np.sin(yy * np.pi / 2)) * 0.04
+dia = np.abs((xx % 64) - 32) + np.abs((yy % 64) - 32)
+pat = ss(20, 22, dia) - ss(26, 28, dia)
+car = ramp(painted(norm(fbm(4, 24, 3)), 3) * 0.5 + 0.25, [(160, 70, 70), (184, 92, 86), (200, 112, 100)])
+save(car * (1 + wv + 0.12 * pat)[..., None], 'carpet', blur=0.4)
 print('ok', sorted(os.listdir(OUT)))

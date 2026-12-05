@@ -51,6 +51,8 @@ function noFlip(m) {
   return m;
 }
 
+// 海ぞこの草：生える所（ノイズの値）・その中で生える割合・大きさ（草むらの何倍）
+export const SEAWEED = {patch: 0.52, rate: 0.3, size: 2.2};
 export async function makeTrees(ctx) {
   const {scene, get, solid, hash, fbm, W, H, CH} = ctx;
   const gltf = await new GLTFLoader().loadAsync(TEXDIR + 'flowers.glb');
@@ -163,6 +165,17 @@ export async function makeTrees(ctx) {
     for (let z = cz * CH; z < cz * CH + CH; z++) for (let x = cx * CH; x < cx * CH + CH; x++) {
       let y = H - 1; while (y > 0 && !get(x, y, z)) y--;
       const id = get(x, y, z);
+      if (id === 15) {
+        // 海ぞこ・湖のそこの草（砂・砂利の上、水の深さ2から）
+        let d = 0; while (y > 0 && get(x, y, z) === 15) { y--; d++; }
+        const bed = get(x, y, z);
+        if (d >= 2 && (bed === 17 || bed === 5) && fbm(x / 8, z / 8, seed + 311) > SEAWEED.patch && hash(x, z, seed + 310) < SEAWEED.rate) {
+          const r2 = hash(x, z, seed + 302), r3 = hash(x, z, seed + 303);
+          put('tuft', x + 0.2 + r2 * 0.6, y + 1, z + 0.2 + r3 * 0.6, r2, Math.min(d * 1.6, SEAWEED.size + r3 * SEAWEED.size));
+          put('tuft', x + 0.2 + r3 * 0.6, y + 1, z + 0.2 + r2 * 0.6, r3, Math.min(d * 1.2, SEAWEED.size * 0.6 + r2 * SEAWEED.size));
+        }
+        continue;
+      }
       if ((id !== 1 && id !== 7) || get(x, y + 1, z)) continue;
       const r = hash(x, z, seed + 301), r2 = hash(x, z, seed + 302), r3 = hash(x, z, seed + 303);
       const px = x + 0.2 + r2 * 0.6, pz = z + 0.2 + r3 * 0.6;
