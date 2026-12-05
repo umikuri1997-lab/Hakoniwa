@@ -118,6 +118,57 @@ function save() {
   try { localStorage.setItem(SAVEKEY, JSON.stringify({seed, edits, p: [pl.x, pl.y, pl.z, yaw, pitch], inv, daySec})); } catch (e) { /* いっぱいのときは、のこせない */ }
 }
 
+
+// ---- 音（はこにわぐらしの効果音。js/audio.js の SAMPLES と同じファイル・同じ鳴らし方） ----
+const G = '../assets/g/';
+const SAMPLES = {
+  dig: ['56f3308409'], digSoil: ['f3b927e9d4'], blkStone: ['f98e722ff3'], click: ['dc1fab61b3'], wdone: ['57c354d44f'],
+  tsoil: ['36c529ba3d', '50021808b0', '376e7e0de5', 'c1c7931242', 'fb1d866378', '2da263eecb', '118cb5438c', '75c1292d54'],
+  tstone: ['c0313b87df', '42909bf5c3', 'd740607154', 'fc149ecd6d', 'f00873c212'],
+  twood: ['c4d66fe5c8', '31d3db8da0', '0a2507b504', '5428603b66', '27d96d985a'],
+  tgrass: ['4a314261fa', '16d30726b3', 'fbc86f2c44', '9178e82c39', '24268c983c'],
+  tcloth: ['c2cdd95470', 'ce2640c6dd', 'cdb321f6cb'],
+  fgrass: ['e76e72a5bf', 'f937ecdd86', '5565fac559', '5d5d8a4911', '79a17adc48', '234a6775ab', '4cb4389b5c'],
+  fsoil: ['36c529ba3d', '50021808b0', '376e7e0de5', 'c1c7931242', 'fb1d866378', '2da263eecb', '118cb5438c', '75c1292d54'],
+  fwood: ['08121bade6', '05b90bfcbf', 'ae70c7f931', 'e9157474af', '9f90000f11', 'c40e30c91c', '5f7e079309'],
+  fstone: ['6fa35d1b01', 'ba4664f469', 'a0f2c1c2e6', '7667426112', 'fcfd0d7ef9', 'fca4b889f9', '435c9a588f'],
+  fcloth: ['61589ac538', 'd6fd055650', '9b55ed379f'],
+  twater: ['1856221d15', '15b3735de2', '7689d8c500', '8cb0dba7a9'],
+};
+// ブロックの材質（ほる・置く音）と、上を歩く足音
+const BMAT = {1: 'tsoil', 2: 'tsoil', 3: 'tstone', 4: 'tstone', 5: 'tsoil', 6: 'tsoil', 7: 'tsoil', 8: 'twood', 9: 'twood', 10: 'tgrass', 11: 'tstone', 12: 'tstone', 13: 'twood', 14: 'tcloth'};
+const BFOOT = {1: 'fgrass', 2: 'fsoil', 3: 'fstone', 4: 'fstone', 5: 'fsoil', 6: 'fsoil', 7: 'fsoil', 8: 'fwood', 9: 'fwood', 10: 'fgrass', 11: 'fstone', 12: 'fstone', 13: 'fwood', 14: 'fcloth'};
+const FOOTSTEP = 1.6;                    // 何ブロック歩くごとに足音
+const FOOTVOL = 0.3;                     // 自分の足音の大きさ
+const HITMS = 250;                       // ほっているあいだ、たたく音の間（ミリ秒）
+let AC = null;
+const SBUF = {};
+function audioStart() {
+  if (AC) { if (AC.state === 'suspended') AC.resume(); return; }
+  const C = window.AudioContext || window.webkitAudioContext;
+  if (!C) return;
+  AC = new C();
+  for (const k in SAMPLES) {
+    SBUF[k] = [];
+    SAMPLES[k].forEach((h, i) => fetch(G + h + '.mp3').then(r => r.arrayBuffer()).then(b => AC.decodeAudioData(b, buf => { SBUF[k][i] = buf; }, () => {})).catch(() => {}));
+  }
+}
+// 鳴らす：vol 大きさ・rt 速さ（高さ。少しゆらす）
+function playU(k, vol, rt) {
+  if (!AC || AC.state !== 'running') return;
+  const L = (SBUF[k] || []).filter(Boolean);
+  if (!L.length) return;
+  const src = AC.createBufferSource(), g = AC.createGain();
+  src.buffer = L[Math.floor(Math.random() * L.length)];
+  src.playbackRate.value = (rt || 1) * (0.92 + Math.random() * 0.16);
+  g.gain.value = vol * (0.85 + Math.random() * 0.3);
+  src.connect(g); g.connect(AC.destination); src.start();
+}
+const sndBreak = m => { if (m === 'tstone') { playU('blkStone', 1, 0.85); return; } playU(m, 0.9, 0.85); playU(m === 'tsoil' ? 'digSoil' : 'dig', 0.8); };
+const sndHit = m => { if (m === 'tstone') { playU('blkStone', 0.68); return; } playU(m, 0.6, 0.95); playU(m === 'tsoil' ? 'digSoil' : 'dig', 0.35, 1.15); };
+const sndPut = m => playU(m, 0.7, 1.05);
+const sndTap = () => playU('click', 0.6);
+
 // ---- 3D ----
 const cv = $('cv');
 const renderer = new THREE.WebGLRenderer({canvas: cv, antialias: false});
@@ -371,6 +422,7 @@ function hitsAt(x, y, z) {
 const inWater = () => get(Math.floor(pl.x), Math.floor(pl.y + 0.4), Math.floor(pl.z)) === WATER;
 
 const keys = {};
+let stepD = 0;
 const mv = {x: 0, z: 0};               // スティック（-1〜1）
 let jumpHeld = false;
 function step(dt) {
@@ -394,6 +446,7 @@ function step(dt) {
     if (jump && pl.ground) pl.vy = JUMPV;
   }
   // 軸ごとに動かして、ぶつかったら止める
+  const wasGround = pl.ground, fallV = pl.vy, x0 = pl.x, z0 = pl.z;
   let nx = pl.x + pl.vx * dt;
   if (hitsAt(nx, pl.y, pl.z)) { nx = pl.x; pl.vx = 0; }
   pl.x = nx;
@@ -409,6 +462,13 @@ function step(dt) {
   }
   pl.y = ny;
   if (pl.y < -10) spawn();
+  // 足音：地面を FOOTSTEP ブロック歩くごと・着地したとき
+  const fm = () => wet ? 'twater' : BFOOT[get(Math.floor(pl.x), Math.floor(pl.y - 0.1), Math.floor(pl.z))];
+  if (pl.ground && !wasGround && fallV < -4) { const k = fm(); if (k) playU(k, FOOTVOL * 1.6, 0.95); stepD = 0; }
+  else if (pl.ground || wet) {
+    stepD += Math.hypot(pl.x - x0, pl.z - z0);
+    if (stepD >= FOOTSTEP) { stepD = 0; const k = fm(); if (k) playU(k, FOOTVOL * (k === 'twater' ? 0.6 : 1), k === 'twater' ? 1.3 : 1); }
+  }
 }
 
 // ねらう（Amanatides & Woo の DDA）
@@ -431,7 +491,7 @@ function ray() {
 }
 
 // ---- ほる・置く ----
-let aim = null, digging = false, digT = 0, digKey = '';
+let aim = null, digging = false, digT = 0, digKey = '', digHit = -1;
 const prog = $('prog'), progBar = prog.firstChild;
 function place() {
   if (!aim) return;
@@ -447,15 +507,18 @@ function place() {
     if (x + 1 > pl.x - PW && x < pl.x + PW && z + 1 > pl.z - PW && z < pl.z + PW && y + 1 > pl.y && y < pl.y + PH) return;
   }
   setBlock(x, y, z, id);
+  sndPut(BMAT[id]);
   if (--it.n <= 0) inv[sel] = null;
   drawBar();
 }
 function digStep(dt) {
   if (!digging || !aim || aim.y === 0) { digT = 0; prog.style.display = 'none'; return; }
   const key = aim.x + ',' + aim.y + ',' + aim.z;
-  if (key !== digKey) { digKey = key; digT = 0; }
+  if (key !== digKey) { digKey = key; digT = 0; digHit = -1; }
   const need = BL[get(aim.x, aim.y, aim.z)].t;
   digT += dt;
+  const hit = Math.floor(digT * 1000 / HITMS);
+  if (hit > digHit) { digHit = hit; sndHit(BMAT[get(aim.x, aim.y, aim.z)]); }
   prog.style.display = 'block';
   progBar.style.width = Math.min(100, digT / need * 100) + '%';
   if (digT >= need) {
@@ -463,6 +526,7 @@ function digStep(dt) {
     const wet = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, -1]].some(d => get(aim.x + d[0], aim.y + d[1], aim.z + d[2]) === WATER);
     const got = get(aim.x, aim.y, aim.z);
     setBlock(aim.x, aim.y, aim.z, wet ? WATER : 0);
+    sndBreak(BMAT[got]);
     addItem(BL[got].drop || got, 1);
     drawBar();
     digT = 0; digKey = '';
@@ -524,7 +588,7 @@ function drawBar() {
   bar.innerHTML = '';
   for (let i = 0; i < 9; i++) {
     const d = slotEl(inv[i], i === sel);
-    d.addEventListener('pointerdown', e => { e.stopPropagation(); sel = i; drawBar(); });
+    d.addEventListener('pointerdown', e => { e.stopPropagation(); sel = i; sndTap(); drawBar(); });
     bar.appendChild(d);
   }
   hudText();
@@ -539,6 +603,7 @@ function drawBag() {
     const d = slotEl(it, i === pick);
     if (i < 9) d.classList.add('hb');
     d.onclick = () => {
+      sndTap();
       if (pick < 0) { if (it) pick = i; }
       else { [inv[pick], inv[i]] = [inv[i], inv[pick]]; pick = -1; saveT = saveT || 1; }
       drawBar();
@@ -567,6 +632,7 @@ function drawBag() {
       const res = craft(r);
       if (res === 'lack') toast('素材が足りません');
       else if (res === 'full') toast('もちものがいっぱいです');
+      else playU('wdone', 0.6);
       drawBar();
     };
     row.appendChild(bt);
@@ -594,7 +660,9 @@ let paused = true;
 const clockEl = $('clock');
 function openSheet(id) { $(id).style.display = 'flex'; paused = true; digging = false; if (document.pointerLockElement) document.exitPointerLock(); }
 function closeSheet(id) { $(id).style.display = 'none'; paused = false; last = performance.now(); if (!touchUI) cv.requestPointerLock?.(); }
-$('start').onclick = () => closeSheet('help');
+$('start').onclick = () => { audioStart(); closeSheet('help'); };
+// ボタンの音（シートの中・メニュー）
+document.addEventListener('click', e => { if (e.target.closest('button')) sndTap(); }, true);
 $('helpBtn').onclick = () => openSheet('help');
 $('bagBtn').onclick = openBag;
 $('bagClose').onclick = () => closeSheet('bag');
@@ -746,7 +814,7 @@ async function boot() {
   if (d && d.daySec >= 0) daySec = d.daySec;
   resize();
   drawBar();
-  window.CRAFT = {hourAt, setDay: v => { daySec = v; }, get, setBlock, pl, ray, chunks, world, look, get inv() { return inv; }, addItem, craft, RECIPES, digAt: (x, y, z) => { const got = get(x, y, z); setBlock(x, y, z, 0); addItem(BL[got].drop || got, 1); drawBar(); }};   // たしかめ用
+  window.CRAFT = {get snd() { return Object.fromEntries(Object.entries(SBUF).map(([k, v]) => [k, v.filter(Boolean).length])); }, hourAt, setDay: v => { daySec = v; }, get, setBlock, pl, ray, chunks, world, look, get inv() { return inv; }, addItem, craft, RECIPES, digAt: (x, y, z) => { const got = get(x, y, z); setBlock(x, y, z, 0); addItem(BL[got].drop || got, 1); drawBar(); }};   // たしかめ用
   requestAnimationFrame(frame);
 }
 boot().catch(showErr);
