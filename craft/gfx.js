@@ -10,6 +10,8 @@ export const LOOK = {
   shadowR: 30, shadowFar: 130,           // かげを作るはんい（自分のまわり・ブロック）
   bloom: 0.55, bloomCut: 0.92,           // にじむ光（こさ・これより明るい所がにじむ）
   vig: 0.28, sat: 1.1, contrast: 1.04,   // 四すみの暗さ・あざやかさ・こさ
+  ripple: 0.22,                          // 水面のさざ波のノーマルマップの強さ
+  matcap: 0.55,                          // マットキャップ（家具・木の幹など）のきき方
   waveH: 0.03,                           // 水面のゆれの高さ（ブロック）
   cloudY: 96,
 };
@@ -41,14 +43,39 @@ export function blockMaterial(o) {
     float w=${LOOK.bevW.toFixed(3)};vec2 bv=vec2(vEdge.y*smoothstep(w,0.,1.-vQ.x)-vEdge.x*smoothstep(w,0.,vQ.x),vEdge.w*smoothstep(w,0.,1.-vQ.y)-vEdge.z*smoothstep(w,0.,vQ.y));
     normal=normalize(normal+(Tq*bv.x+Bq*bv.y)*${LOOK.bevK.toFixed(3)});}}`);
   };
-  m.customProgramCacheKey = () => 'blk3' + (o.alphaTest ? 'a' : '');
+  m.customProgramCacheKey = () => 'blk4' + (o.alphaTest ? 'a' : '') + (o.normalMap ? 'n' : '');
   return m;
 }
 
 // ---- 水：ゆれる面・空のうつりこみ・日のきらめき・波うち際のあわ（aW：x＝深さ 0〜1、y＝岸に近いか 0〜1） ----
-export function makeWater(tex) {
+// ---- マットキャップ：見る向きと面の向きだけできまる、やわらかい光（上からのてり・ふちの光・下がわのかげ）を、いまの光にかさねる ----
+const MATCAP = (() => {
+  const S = 128, d = new Uint8Array(S * S * 4), L = new THREE.Vector3(-0.35, 0.55, 0.76).normalize();
+  for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
+    const x = (i + 0.5) / S * 2 - 1, y = (j + 0.5) / S * 2 - 1, r = Math.min(1, Math.hypot(x, y)), z = Math.sqrt(1 - r * r);
+    const hi = Math.pow(Math.max(0, x * L.x + y * L.y + z * L.z), 6), rim = Math.pow(1 - z, 3), low = Math.max(0, -y) * (1 - z * 0.5);
+    const v = 0.5 + 0.2 * hi + 0.16 * rim * (0.5 + 0.5 * y) - 0.1 * low, o = (j * S + i) * 4;
+    d[o] = Math.round(255 * Math.min(1, v * 1.02)); d[o + 1] = Math.round(255 * Math.min(1, v)); d[o + 2] = Math.round(255 * Math.min(1, v * 0.97)); d[o + 3] = 255;
+  }
+  const t = new THREE.DataTexture(d, S, S); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t;
+})();
+export function matcapify(m, k = LOOK.matcap) {
+  const prev = m.onBeforeCompile, pk = m.customProgramCacheKey;
+  m.onBeforeCompile = (sh, r) => {
+    if (prev) prev.call(m, sh, r);
+    sh.uniforms.uMatcap = {value: MATCAP};
+    sh.fragmentShader = 'uniform sampler2D uMatcap;\n' + sh.fragmentShader.replace('#include <opaque_fragment>', `{vec3 vd=normalize(vViewPosition);vec3 mx=normalize(vec3(vd.z,0.,-vd.x));vec3 my=cross(vd,mx);
+  vec3 mc=texture2D(uMatcap,vec2(dot(mx,normal),dot(my,normal))*.495+.5).rgb;outgoingLight*=mix(vec3(1.),mc*2.,${k.toFixed(3)});}
+#include <opaque_fragment>`);
+  };
+  const base = pk ? pk.call(m) : prev ? prev.toString() : '';
+  m.customProgramCacheKey = () => 'mc' + k + base;
+  return m;
+}
+
+export function makeWater(tex, nrm) {
   const u = {
-    uT: {value: 0}, uTex: {value: tex},
+    uT: {value: 0}, uTex: {value: tex}, uNrm: {value: nrm},
     uSunDir: {value: new THREE.Vector3(0, 1, 0)}, uSunC: {value: new THREE.Color()}, uAmbC: {value: new THREE.Color()},
     uHor: {value: new THREE.Color()}, uTop: {value: new THREE.Color()},
     fogColor: {value: new THREE.Color()}, fogNear: {value: 40}, fogFar: {value: 90},
@@ -59,12 +86,14 @@ export function makeWater(tex) {
 void main(){vec3 p=position;vTop=step(.5,normal.y);
   p.y+=vTop*(sin(p.x*1.3+uT*1.4)+sin(p.z*1.7+uT*1.1))*${LOOK.waveH.toFixed(3)};
   vec4 w=modelMatrix*vec4(p,1.);vWP=w.xyz;vW=aW;vec4 mv=viewMatrix*w;vFogD=-mv.z;gl_Position=projectionMatrix*mv;}`,
-    fragmentShader: `uniform float uT;uniform sampler2D uTex;uniform vec3 uSunDir,uSunC,uAmbC,uHor,uTop,fogColor;uniform float fogNear,fogFar;
+    fragmentShader: `uniform float uT;uniform sampler2D uTex,uNrm;uniform vec3 uSunDir,uSunC,uAmbC,uHor,uTop,fogColor;uniform float fogNear,fogFar;
 varying vec3 vWP;varying vec2 vW;varying float vTop;varying float vFogD;
 ${NOISE}
 float wh(vec2 p){return vn(p*1.5+vec2(uT*.35,uT*.22))*.6+vn(p*3.3-vec2(uT*.28,uT*.4))*.4;}
 void main(){vec2 p=vWP.xz;float h=wh(p),e=.08;
   vec3 N=normalize(vec3((h-wh(p+vec2(e,0.)))*1.6,1.,(h-wh(p+vec2(0.,e)))*1.6));
+  vec3 r1=texture2D(uNrm,p/5.+vec2(uT*.03,uT*.02)).xyz*2.-1.,r2=texture2D(uNrm,p/2.3-vec2(uT*.025,-uT*.035)).xyz*2.-1.;
+  N=normalize(N+vec3(r1.x+r2.x,0.,-(r1.y+r2.y))*${LOOK.ripple.toFixed(3)});
   if(vTop<.5)N=vec3(0.,1.,0.);
   vec3 V=normalize(cameraPosition-vWP);if(V.y<0.)N=-N;
   float fr=pow(1.-max(dot(N,V),0.),3.)*.6+.05;

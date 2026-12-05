@@ -447,13 +447,22 @@ function loadTex() {
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.repeat.set(TEXPX / t.image.width, TEXPX / t.image.height);
     tex[n] = t; ok();
-  }, undefined, () => ng(new Error(n + '.png が読めない'))))));
+  }, undefined, () => ng(new Error(n + '.png が読めない'))))).concat(
+    // ノーマルマップ（<名前>_n.png。ある面だけ・きれいな画質だけ）と、水面のさざ波
+    [...(qual === 'hi' ? texNames.filter(n => NRMTEX.has(n)) : []).map(n => [n, n + '_n']), ['ripple', 'ripple_n']].map(([k, f]) => new Promise(ok => ld.load('tex/' + f + '.png', t => {
+      t.colorSpace = THREE.NoColorSpace; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      if (k !== 'ripple') t.repeat.set(TEXPX / t.image.width, TEXPX / t.image.height);
+      texN[k] = t; ok();
+    }, undefined, () => ok())))));
 }
+// ノーマルマップのある面（tools/craft/make_tex.py の NRM と同じ）
+const NRMTEX = new Set(['grass', 'grass_side', 'dirt', 'granite', 'cobble', 'gravel', 'path', 'dry', 'sand', 'snow', 'planks', 'log', 'logtop', 'leaves', 'brick', 'stonefloor', 'herrfloor', 'carpet', 'woodpath', 'hwall', 'logwall', 'plaster']);
+const texN = {};
 function matFor(n) {
   if (mats[n]) return mats[n];
-  if (n === 'water') { water = makeWater(tex.water); return (mats[n] = water.mat); }
+  if (n === 'water') { water = makeWater(tex.water, texN.ripple); return (mats[n] = water.mat); }
   if (n === 'glass') { const m = blockMaterial({map: tex[n], vertexColors: true, transparent: true, depthWrite: false}); m.shadowSide = THREE.FrontSide; return (mats[n] = m); }
-  return (mats[n] = blockMaterial({map: tex[n], vertexColors: true, alphaTest: n === 'leaves' || n === 'door' ? 0.5 : 0}));
+  return (mats[n] = blockMaterial({map: tex[n], normalMap: texN[n] || null, vertexColors: true, alphaTest: n === 'leaves' || n === 'door' ? 0.5 : 0}));
 }
 
 // 面：dir＝向き、c＝4つの角（三角は 0,1,2 と 2,1,3）。u・v は絵の向き（世界の座標から）
@@ -1436,11 +1445,13 @@ $('howTouch').style.display = touchUI ? '' : 'none';
 $('jump').style.display = touchUI ? 'block' : 'none';
 
 let paused = true;
-const clockEl = $('clockT'), clockIc = $('clockIc');
+const clockBody = $('clockBody'), clockWx = $('clockWx');
+const CLOCK_ARC = {cx: 32, cy: 30, r: 22};   // 時計の弧（clockArc の中の場所・半径）
+let clockTf = '';
 // 時計のしるし：日と月
 const CLOCK_IC = {
-  day: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1" stroke="#ffd257" stroke-width="2.2" stroke-linecap="round"/></svg>',
-  night: '<svg viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg>',
+  day: '<circle r="4.6" fill="#ffd257"/><path d="M0-8.6v2.2M0 6.4v2.2M-8.6 0h2.2M6.4 0h2.2M-6.1-6.1l1.6 1.6M4.5 4.5l1.6 1.6M-6.1 6.1l1.6-1.6M4.5-4.5l1.6-1.6" stroke="#ffd257" stroke-width="1.8" stroke-linecap="round"/>',
+  night: '<path d="M5.6 1.8A6 6 0 0 1-1.8-5.6 6 6 0 1 0 5.6 1.8z" fill="#dfe6ff"/>',
   cloud: '<svg viewBox="0 0 24 24"><path d="M7 19h10.5a4.5 4.5 0 0 0 .6-8.96A6 6 0 0 0 6.5 9.1 5 5 0 0 0 7 19z" fill="#dfe6f2"/></svg>',
   rain: '<svg viewBox="0 0 24 24"><path d="M7 15h10.5a4.5 4.5 0 0 0 .6-8.96A6 6 0 0 0 6.5 5.1 5 5 0 0 0 7 15z" fill="#dfe6f2"/><path d="M8 17.5l-1 3M12.5 17.5l-1 3M17 17.5l-1 3" stroke="#8fc4ff" stroke-width="2" stroke-linecap="round"/></svg>',
 };
@@ -1712,10 +1723,14 @@ function frame(now) {
   if (!paused) { storyStep(el); daySec += el; wxStep(el); if ((growT -= el) <= 0) { growT = 2; regrow(); } }
   scene.fog.near = under ? 1 : 40 - 22 * wx.rain; scene.fog.far = under ? 26 : 110 - 45 * wx.rain;
   const h = applyDay(under, now);
-  const ct = Math.floor(h) + ':' + String(Math.floor(h % 1 * 6) * 10).padStart(2, '0');
-  if (clockEl.textContent !== ct) clockEl.textContent = ct;
-  const wk = wxOf(dayNo()), ck = wk !== 'sun' ? wk : h >= DAY_FROM && h < DAY_TO ? 'day' : 'night';
-  if (ck !== clockKind) { clockKind = ck; clockIc.innerHTML = CLOCK_IC[ck]; }
+  // 時計：数字は出さない。日（昼）・月（夜）が、弧の上を左から右へ動く。くもり・雨の日は、となりにしるし
+  {
+    const day = h >= DAY_FROM && h < DAY_TO, k = (day ? h - DAY_FROM : (h - DAY_TO + 24) % 24) / 12, a = Math.PI * (1 - k);
+    const tf = 'translate(' + (CLOCK_ARC.cx + Math.cos(a) * CLOCK_ARC.r).toFixed(1) + ' ' + (CLOCK_ARC.cy - Math.sin(a) * CLOCK_ARC.r).toFixed(1) + ')';
+    if (tf !== clockTf) { clockTf = tf; clockBody.setAttribute('transform', tf); }
+    const wk = wxOf(dayNo()), ck = (day ? 'day' : 'night') + wk;
+    if (ck !== clockKind) { clockKind = ck; clockBody.innerHTML = CLOCK_IC[day ? 'day' : 'night']; clockWx.innerHTML = wk === 'sun' ? '' : CLOCK_IC[wk]; clockWx.style.display = wk === 'sun' ? 'none' : ''; }
+  }
   if (saveT) { saveT += el; if (saveT > 2) save(); }
   // せいれいの色：ゲームと同じ光の数字（日なた・かげ・日の向き）
   camera.updateMatrixWorld();
