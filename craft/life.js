@@ -195,7 +195,7 @@ export function makeLife(c) {
     const a = {k, stage: 'go', t: 0, ...o};
     const A = ACT[k];
     if (A.go) { const p = A.go(s, a); if (!p) return false; s.path = p; } else s.path = [];
-    s.act = a; if (a.lock != null) busy.add(a.lock);
+    s.act = a; s.stuck = 0; if (a.lock != null) busy.add(a.lock);
     return true;
   }
   function stop(s) { const a = s.act; if (!a) return; if (a.lock != null) busy.delete(a.lock); if (ACT[a.k].end) ACT[a.k].end(s, a); s.act = null; s.path = null; }
@@ -447,7 +447,8 @@ export function makeLife(c) {
   function work(s) {
     if (cnt.d !== c.day()) { cnt.d = c.day(); cnt.chop = cnt.mow = cnt.mine = 0; }
     const w = {...JOBW[s.el]};
-    for (const k in w) if (cnt[k] != null && cnt[k] >= JOB[k].day) delete w[k];
+    if (c.rainK() > 0.5) delete w.water;   // 雨の日は、花に水をやらない
+    for (const k in w) if (cnt[k] != null && cnt[k] + sps.filter(q => q.act && q.act.k === k).length >= JOB[k].day) delete w[k];
     for (let n = 0; n < 3; n++) { const k = pickW(w); if (!k) return false; if (start(s, k)) return true; delete w[k]; }
     return false;
   }
@@ -457,7 +458,7 @@ export function makeLife(c) {
     const dh = c.dh(), night = isNight();
     for (const s of sps) {
       // 気持ちの数
-      const sl = s.act && ACT[s.act.k].sleep;
+      const sl = s.act && ACT[s.act.k].sleep && s.act.stage === 'do';
       s.hun = Math.max(0, s.hun - (sl ? NEED.hunDownSleep : NEED.hunDown) * dh);
       s.ene = Math.max(0, Math.min(100, s.ene + (sl ? NEED.eneUp : -NEED.eneDown) * dh));
       if (!sl) s.fun = Math.max(0, s.fun - NEED.funDown * dh);
@@ -546,7 +547,7 @@ export function makeLife(c) {
     else if (m[2] === 'ph') s.ph = R ? Math.min(0.999, R.ph / R.dur) : Math.min(0.999, (a ? a.t : 0) / 2);
     else { rate = m[2]; s.ph += dt * rate; }
     // 顔：ねている → とじた目（ほかの顔より先）・おなかがすいた・つかれた・にっこり
-    const sl = A && A.sleep && !R;
+    const sl = A && A.sleep && a.stage === 'do' && !R;
     s.fm = sl ? 'shut' : fm || (s.hun < HUNGRY ? 'hungry' : s.ene < TIREDFACE ? 'tired' : s.fun >= HAPPY ? 'hap' : 'n');
     s.an = !!(A && A.an && a.stage === 'do' && !R);
   }
@@ -554,7 +555,7 @@ export function makeLife(c) {
   // ---- タップ：こちらを向いて、いまの気持ちの動きと、ひとこと ----
   function tap(s) {
     const a = s.act, A = a && ACT[a.k], face = c.pl;
-    if (A && A.sleep) { say(s, SAY.sleep); return; }
+    if (A && A.sleep && a.stage === 'do') { say(s, SAY.sleep); return; }
     if (s.cd.pet <= 0) { s.cd.pet = PETCD; s.fun = Math.min(100, s.fun + GAIN.petted); }
     const job = a && a.stage === 'do' && SAY[a.k] && ['chop', 'mow', 'mine', 'water', 'eat'].includes(a.k);
     if (job) { react(s, 'wave', 1.4, {face, say: SAY[a.k]}); return; }
@@ -593,5 +594,5 @@ export function makeLife(c) {
   }
   const V = new c.camera.position.constructor();
 
-  return {sps, init, step, draw, tap, cnt, ACT, start, stop, findPath, standAt, SP_R};
+  return {sps, init, step, draw, tap, cnt, ACT, start, stop, think, findPath, standAt, SP_R};
 }
