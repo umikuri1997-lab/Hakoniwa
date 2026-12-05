@@ -1,6 +1,7 @@
 // はこにわクラフトの木・しげみ（1本まるごとのオブジェクト）と、草むら・花。
 // 形は、はこにわぐらしの3Dの植物（proto3d/tex/flowers.glb：オーク・実のなる木・枯れ木・ベリーのしげみ・花・草）をそのまま使う。
 import * as THREE from 'three';
+import {matcapify} from './gfx.js';
 import {GLTFLoader} from '../proto3d/vendor/addons/loaders/GLTFLoader.js';
 import {mergeVertices} from '../proto3d/vendor/addons/utils/BufferGeometryUtils.js';
 
@@ -21,6 +22,7 @@ const PLANTKIND = {
 };
 const FLOWERS = ['salvia', 'clover', 'bellf', 'lily'];
 const DECOR = {tuft: 0.2, weed: 0.035, patch: 0.66, flower: 0.3, dry: 0.03};   // 草むら・雑草の割合、花畑になる所（ノイズがこれより上）と、その中の花の割合、かわいた土の枯れ草
+const LEAFNRM = 0.7;                     // 葉のノーマルマップの強さ
 const LEAFGAIN = 1.35;                   // 葉の明るさ（もとの色の何倍）
 const SHAKE = 0.45, FALLSEC = 1.15;      // たたいたときのゆれ（秒）・たおれる時間（秒）
 const GROW0 = 0.12;                      // なえの大きさ（もとの木の何倍）
@@ -55,7 +57,7 @@ function windify(m, k, key) {
 // 板の裏も、表と同じ向きの光にする（裏が黒くならない）
 function noFlip(m) {
   const prev = m.onBeforeCompile, pk = m.customProgramCacheKey;
-  m.onBeforeCompile = (sh, r) => { if (prev) prev(sh, r); sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;'); };
+  m.onBeforeCompile = (sh, r) => { if (prev) prev(sh, r); sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;\n#ifdef USE_NORMALMAP_TANGENTSPACE\nmat3 tbn=getTangentFrame(-vViewPosition,normal,vNormalMapUv);\n#endif\n'); };
   m.customProgramCacheKey = () => 'nf' + (pk ? pk.call(m) : '');
   return m;
 }
@@ -88,7 +90,9 @@ export async function makeTrees(ctx) {
     }
     return g;
   };
-  const leafMat = (map, wind, key) => noFlip(windify(new THREE.MeshLambertMaterial({vertexColors: true, color: new THREE.Color(LEAFGAIN, LEAFGAIN, LEAFGAIN * 0.92), map, alphaTest: 0.5, side: THREE.DoubleSide}), wind, key));
+  // 葉・花びらの板：絵といっしょのノーマルマップ（<絵>_n.png）で、葉脈やふくらみに光をあてる
+  const nrm = n => new THREE.TextureLoader().loadAsync(TEXDIR + n + '_n.png').then(t => { t.colorSpace = THREE.NoColorSpace; t.anisotropy = 4; return t; }, () => null);
+  const leafMat = (map, wind, key, normalMap) => noFlip(windify(new THREE.MeshLambertMaterial({vertexColors: true, color: new THREE.Color(LEAFGAIN, LEAFGAIN, LEAFGAIN * 0.92), map, normalMap: normalMap || null, normalScale: new THREE.Vector2(LEAFNRM, LEAFNRM), alphaTest: 0.5, side: THREE.DoubleSide}), wind, key));
   const depthMat = map => new THREE.MeshDepthMaterial({depthPacking: THREE.RGBADepthPacking, map, alphaTest: 0.5, side: THREE.DoubleSide});
 
   // ---- 木・しげみ ----
@@ -98,8 +102,8 @@ export async function makeTrees(ctx) {
     const trunk = geoOf(K.model, K.size, true), leaf = K.card ? puff(geoOf(K.model + '_leaf', K.size, false), 0.75) : null;
     const map = K.card ? await tex(K.card) : null;
     kinds[k] = {
-      trunk, leaf, trunkMat: new THREE.MeshLambertMaterial({vertexColors: true, side: THREE.DoubleSide}),
-      leafMat: map && leafMat(map, K.cells > 1 ? 0.0035 : 0.02, k), depth: map && depthMat(map),
+      trunk, leaf, trunkMat: matcapify(new THREE.MeshLambertMaterial({vertexColors: true, side: THREE.DoubleSide})),
+      leafMat: map && leafMat(map, K.cells > 1 ? 0.0035 : 0.02, k, await nrm(K.card)), depth: map && depthMat(map),
     };
     // ベリーのしげみ：実（青い色の三角）を、べつの形にわける（つんだしげみは、実だけ消す）
     if (k === 'berry') { const [rest, fruit] = splitBy(trunk, (r, g, b) => b > r * 1.6 && b > g * 1.3); kinds[k].trunk = rest; kinds[k].fruit = fruit; }
@@ -168,8 +172,8 @@ export async function makeTrees(ctx) {
   for (const k in PLANTKIND) {
     const K = PLANTKIND[k], parts = [];
     const stem = geoOf(k, K.size, false); if (stem) parts.push({geo: stem, mat: noFlip(windify(new THREE.MeshLambertMaterial({vertexColors: true, side: THREE.DoubleSide}), 0.12, 'stem'))});
-    const lf = geoOf(k + '_leaf', K.size, false); if (lf) parts.push({geo: lf, mat: leafMat(await tex(K.card), 0.12, k + 'l')});
-    const pt = geoOf(k + '_petal', K.size, false); if (pt) parts.push({geo: pt, mat: leafMat(await tex(K.petal), 0.12, k + 'p')});
+    const lf = geoOf(k + '_leaf', K.size, false); if (lf) parts.push({geo: lf, mat: leafMat(await tex(K.card), 0.12, k + 'l', await nrm(K.card))});
+    const pt = geoOf(k + '_petal', K.size, false); if (pt) parts.push({geo: pt, mat: leafMat(await tex(K.petal), 0.12, k + 'p', await nrm(K.petal))});
     plants[k] = parts;
   }
   // 地面の草花：そのマスに生えている物（k）と置き方。草むらの多い所は、もう1つ（k2）。lite＝かるい画質（花・雑草を半分に）
