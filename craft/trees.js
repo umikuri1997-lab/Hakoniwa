@@ -23,6 +23,15 @@ const FLOWERS = ['salvia', 'clover', 'bellf', 'lily'];
 const DECOR = {tuft: 0.2, weed: 0.035, patch: 0.66, flower: 0.3, dry: 0.03};   // 草むら・雑草の割合、花畑になる所（ノイズがこれより上）と、その中の花の割合、かわいた土の枯れ草
 const LEAFGAIN = 1.35;                   // 葉の明るさ（もとの色の何倍）
 const SHAKE = 0.45, FALLSEC = 1.15;      // たたいたときのゆれ（秒）・たおれる時間（秒）
+const GROW0 = 0.12;                      // なえの大きさ（もとの木の何倍）
+// 形を、三角の色でふたつにわける（ok(r,g,b) が3つの点ともにあう三角 → 2つめ）
+function splitBy(g, ok) {
+  const C = g.attributes.color, I = g.index ? g.index.array : [...Array(g.attributes.position.count).keys()], a = [], b = [];
+  const hit = i => ok(C.getX(i), C.getY(i), C.getZ(i));
+  for (let i = 0; i < I.length; i += 3) (hit(I[i]) && hit(I[i + 1]) && hit(I[i + 2]) ? b : a).push(I[i], I[i + 1], I[i + 2]);
+  const mk = L => { const n = g.clone(); n.setIndex(L); return n; };
+  return [mk(a), mk(b)];
+}
 
 export const uTime = {value: 0};
 // 風でゆれる：高さ（もとの形の y）の2乗で先ほど大きく。k＝ゆれの大きさ
@@ -92,6 +101,8 @@ export async function makeTrees(ctx) {
       trunk, leaf, trunkMat: new THREE.MeshLambertMaterial({vertexColors: true, side: THREE.DoubleSide}),
       leafMat: map && leafMat(map, K.cells > 1 ? 0.0035 : 0.02, k), depth: map && depthMat(map),
     };
+    // ベリーのしげみ：実（青い色の三角）を、べつの形にわける（つんだしげみは、実だけ消す）
+    if (k === 'berry') { const [rest, fruit] = splitBy(trunk, (r, g, b) => b > r * 1.6 && b > g * 1.3); kinds[k].trunk = rest; kinds[k].fruit = fruit; }
   }
   const objs = new Map();                  // 木の番号 → {t, g（Group）, shake, fall}
   const anim = new Set();
@@ -99,10 +110,16 @@ export async function makeTrees(ctx) {
     const K = kinds[t.kind], g = new THREE.Group();
     const a = new THREE.Mesh(K.trunk, K.trunkMat); a.castShadow = a.receiveShadow = true; g.add(a);
     if (K.leaf) { const b = new THREE.Mesh(K.leaf, K.leafMat); b.castShadow = true; b.receiveShadow = true; b.customDepthMaterial = K.depth; g.add(b); }
+    let fr = null;
+    if (K.fruit) { fr = new THREE.Mesh(K.fruit, K.trunkMat); fr.castShadow = fr.receiveShadow = true; g.add(fr); }
     g.position.set(t.x + 0.5, t.y, t.z + 0.5); g.rotation.order = 'YXZ'; g.rotation.y = t.rot; g.scale.setScalar(t.sc);
     scene.add(g);
-    objs.set(t.id, {t, g, shake: 0, fall: -1, dir: 0});
+    objs.set(t.id, {t, g, fr, shake: 0, fall: -1, dir: 0});
   }
+  // なえから育つ：k＝0〜1（1でもとの大きさ）
+  function grow(id, k) { const o = objs.get(id); if (o) { o.g.scale.setScalar(o.t.sc * (GROW0 + (1 - GROW0) * k)); ctx.shadowDirty(); } }
+  // ベリーの実を出す・消す
+  function setFruit(id, on) { const o = objs.get(id); if (o && o.fr && o.fr.visible !== on) { o.fr.visible = on; ctx.shadowDirty(); } }
   // たたいた：ゆれる
   function hit(id) { const o = objs.get(id); if (o && o.fall < 0) { o.shake = SHAKE; anim.add(o); } }
   // たおす：dir（ラジアン。たおれる向き）。おわったら done(木)
@@ -155,6 +172,17 @@ export async function makeTrees(ctx) {
     const pt = geoOf(k + '_petal', K.size, false); if (pt) parts.push({geo: pt, mat: leafMat(await tex(K.petal), 0.12, k + 'p')});
     plants[k] = parts;
   }
+  // 地面の草花：そのマスに生えている物（k）と置き方。草むらの多い所は、もう1つ（k2）。lite＝かるい画質（花・雑草を半分に）
+  function landDecor(x, y, z, id, seed, lite) {
+    if ((id !== 1 && id !== 7) || get(x, y + 1, z)) return null;
+    const r = hash(x, z, seed + 301), r2 = hash(x, z, seed + 302), r3 = hash(x, z, seed + 303);
+    const px = x + 0.2 + r2 * 0.6, pz = z + 0.2 + r3 * 0.6;
+    if (id === 7) return r < DECOR.dry ? {k: 'weed0k', px, pz, rot: r2, s: 0.85 + r3 * 0.4} : null;
+    if (fbm(x / 9, z / 9, seed + 200) > DECOR.patch && r < DECOR.flower * (lite ? 0.5 : 1)) return {k: FLOWERS[Math.floor(hash(Math.floor(x / 7), Math.floor(z / 7), seed + 210) * FLOWERS.length)], px, pz, rot: r2, s: 0.8 + r3 * 0.45, flower: true};
+    if (r < DECOR.weed * (lite ? 0.5 : 1)) return {k: r2 < 0.5 ? 'weedc' : 'weed0g', px, pz, rot: r3, s: 0.85 + r2 * 0.4};
+    if (r > 1 - DECOR.tuft) return {k: 'tuft', px, pz, rot: r2, s: 0.8 + r3 * 0.9, k2: r > 1 - DECOR.tuft * 0.4 ? [x + 0.2 + r3 * 0.6, z + 0.2 + r * 0.6, r3, 0.7 + r2 * 0.6] : null};
+    return null;
+  }
   const decor = [];                        // [cx+cz*NC] = Group
   const NC = W / CH, M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), S = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
   function buildDecor(cx, cz, seed, lite) {
@@ -176,13 +204,10 @@ export async function makeTrees(ctx) {
         }
         continue;
       }
-      if ((id !== 1 && id !== 7) || get(x, y + 1, z)) continue;
-      const r = hash(x, z, seed + 301), r2 = hash(x, z, seed + 302), r3 = hash(x, z, seed + 303);
-      const px = x + 0.2 + r2 * 0.6, pz = z + 0.2 + r3 * 0.6;
-      if (id === 7) { if (r < DECOR.dry) put('weed0k', px, y + 1, pz, r2, 0.85 + r3 * 0.4); continue; }
-      if (fbm(x / 9, z / 9, seed + 200) > DECOR.patch && r < DECOR.flower * (lite ? 0.5 : 1)) { put(FLOWERS[Math.floor(hash(Math.floor(x / 7), Math.floor(z / 7), seed + 210) * FLOWERS.length)], px, y + 1, pz, r2, 0.8 + r3 * 0.45); continue; }
-      if (r < DECOR.weed * (lite ? 0.5 : 1)) { put(r2 < 0.5 ? 'weedc' : 'weed0g', px, y + 1, pz, r3, 0.85 + r2 * 0.4); continue; }
-      if (r > 1 - DECOR.tuft) { put('tuft', px, y + 1, pz, r2, 0.8 + r3 * 0.9); if (r > 1 - DECOR.tuft * 0.4) put('tuft', x + 0.2 + r3 * 0.6, y + 1, z + 0.2 + r * 0.6, r3, 0.7 + r2 * 0.6); }
+      const d = landDecor(x, y, z, id, seed, lite);
+      if (!d || ctx.mowed(x, z)) continue;
+      put(d.k, d.px, y + 1, d.pz, d.rot, d.s);
+      if (d.k2) put('tuft', d.k2[0], y + 1, d.k2[1], d.k2[2], d.k2[3]);
     }
     const g = new THREE.Group();
     for (const k in L) {
@@ -196,5 +221,5 @@ export async function makeTrees(ctx) {
     }
     decor[key] = g; scene.add(g);
   }
-  return {add, hit, fell, update, crown, buildDecor, objs, uTime};
+  return {add, hit, fell, update, crown, buildDecor, landDecor, grow, setFruit, objs, uTime};
 }

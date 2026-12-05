@@ -82,6 +82,9 @@ button.lackb{opacity:.45}
 #hold{position:relative;overflow:hidden}
 #hold i{position:absolute;left:0;top:0;bottom:0;width:0;background:rgba(255,120,90,.5)}
 /* 知らせ：上から */
+#bubbles{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+.bub{position:absolute;left:0;top:0;display:none;padding:5px 12px;border-radius:14px;font-size:15px;white-space:nowrap;transform-origin:50% 100%;will-change:transform}
+.bub::after{content:'';position:absolute;left:50%;bottom:-7px;margin-left:-6px;border:6px solid transparent;border-top-color:var(--line);border-bottom:0}
 #toast{position:fixed;z-index:6;left:50%;top:calc(62px + env(safe-area-inset-top));transform:translateX(-50%);padding:7px 16px;border-radius:18px;white-space:nowrap;display:none;pointer-events:none;animation:drop .18s ease-out}
 @keyframes drop{0%{margin-top:-14px;opacity:0}100%{margin-top:0;opacity:1}}
 #err{position:fixed;left:8px;right:8px;top:40%;background:#fff3f0;color:#a0402a;padding:10px;border-radius:8px;display:none;white-space:pre-wrap;font-size:15px;font-family:monospace}
@@ -95,6 +98,7 @@ button.lackb{opacity:.45}
 <canvas id="cv"></canvas>
 <div id="cross"></div>
 <div id="prog"><i></i></div>
+<div id="bubbles"></div>
 <div id="clock" class="pn"><span id="clockIc"></span><span id="clockT"></span></div>
 <div id="menu"><button id="bagBtn">もちもの</button><button id="helpBtn">メニュー</button></div>
 <div id="feed"></div>
