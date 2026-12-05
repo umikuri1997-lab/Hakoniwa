@@ -90,6 +90,7 @@ const SAY = {
   tag: ['タッチ', 'つかまえた'],
   sunset: ['きれいだね', 'もう夕方か'],
   wake: ['おはよう', 'ふわぁ'],
+  hello: ['はじめまして', 'よろしくね', 'きたよー'],
   felled: ['たおれたー', 'ふう'],
   store: ['しまっておくね', 'よいしょ'],
   craft: ['とんとん', 'もうすこし'],
@@ -176,16 +177,30 @@ export function makeLife(c) {
   function init() {
     sps.length = 0;
     const h = c.home();
+    const have = c.elements ? c.elements() : ELS;   // いるせいれい（はじめは土だけ。あとは、むかえる）
     ELS.forEach((el, i) => {
+      if (!have.includes(el)) return;
       const a = i / ELS.length * Math.PI * 2;
       let x = Math.round(h.x + Math.cos(a) * 3), z = Math.round(h.z + Math.sin(a) * 3);
       let y = standAt(x, z, c.topY(x, z) + 1);
       if (y < 0) { x = Math.floor(h.x); z = Math.floor(h.z); y = c.topY(x, z) + 1; }
-      sps.push({el, i, x: x + 0.5, y, z: z + 0.5, vy: 0, ground: false, yaw: Math.random() * 6.28,
-        hun: 70 + Math.random() * 25, ene: 80 + Math.random() * 20, fun: 55 + Math.random() * 30,
-        act: null, path: null, mo: 'stand', ph: Math.random(), fm: 'n', walk: false, react: null, bub: null,
-        cd: {wave: 0, pl: 0, pet: 0, think: Math.random() * 2}, plFar: true, sunsetD: -1, rainD: -1, stuck: 0, lastD: 0});
+      add(el, i, x, y, z);
     });
+  }
+  // せいれいを1人 立たせる（x,z はマス・y は足もとの高さ）
+  function add(el, i, x, y, z) {
+    const o = {el, i, x: x + 0.5, y, z: z + 0.5, vy: 0, ground: false, yaw: Math.random() * 6.28,
+      hun: 70 + Math.random() * 25, ene: 80 + Math.random() * 20, fun: 55 + Math.random() * 30,
+      act: null, path: null, mo: 'stand', ph: Math.random(), fm: 'n', walk: false, react: null, bub: null,
+      cd: {wave: 0, pl: 0, pet: 0, think: Math.random() * 2}, plFar: true, sunsetD: -1, rainD: -1, stuck: 0, lastD: 0};
+    sps.push(o); return o;
+  }
+  // 神殿の前に、せいれいをむかえる（ぴょんと はねて、あいさつ）
+  function summon(el, x, y, z) {
+    const o = add(el, ELS.indexOf(el), x, y, z);
+    react(o, 'banzai', 2.4, {hop: true, say: SAY.hello, fm: 'hap'});
+    sfx(o, 'joyc', 0.5, 1.1); c.fx.sparkle(o.x, o.y + c.spH(), o.z, 16);
+    return o;
   }
 
   // ---- 音とふきだし ----
@@ -690,5 +705,5 @@ export function makeLife(c) {
   }
   const V = new c.camera.position.constructor();
 
-  return {sps, init, step, draw, tap, cnt, ACT, start, stop, think, findPath, standAt, SP_R, carry};
+  return {sps, init, summon, step, draw, tap, cnt, ACT, start, stop, think, findPath, standAt, SP_R, carry};
 }

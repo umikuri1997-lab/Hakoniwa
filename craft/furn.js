@@ -47,6 +47,7 @@ export const FURN = {
   hoshirug: {n: 'ほしぞらのラグ', cat: 'living', sz: [2, 2], mat: {wood: 5}, min: 53, deco: 'rug', flat: true},
   curtain1: {n: 'カーテン', cat: 'other', mat: {wood: 10, nuno: 2}, min: 53, deco: 'curtain', flat: true, wall: true},
   paint2: {n: '葉っぱの額', cat: 'other', mat: {wood: 8}, min: 53, deco: 'paint', flat: true, wall: true},
+  temple: {n: '神殿', sz: [3, 2], ui: 'temple', fixed: true},
   matyard: {n: '材料置き場', box: Infinity, ui: 'box', fixed: true},
 };
 export const FURNCAT = [['living', 'くらし'], ['cook', '料理・水'], ['other', 'しまう・はたらく'], ['env', 'まわり・あかり'], ['toy', '遊び']];   // 作業台の一覧の分け方
