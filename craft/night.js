@@ -59,7 +59,7 @@ export function makeNight(c) {
     await Promise.all(Object.keys(EN).map(async type => {
       const gl = await L.loadAsync(base + 'kg_' + (EN[type].model || type) + '.glb'), P = PAINT[type], model = gl.scene, root = new THREE.Group(); root.add(model);   // root：モデルの外（目は、ここにつける）
       // モデルに法線がないので、面ごとの光（flatShading）
-      model.traverse(o => { if (o.isMesh) { o.material = new THREE.MeshLambertMaterial({color: new THREE.Color(P[o.material.name] || P.cloth), emissive: 0x0c0818, flatShading: true}); o.castShadow = true; o.receiveShadow = true; } });
+      model.traverse(o => { if (o.isMesh) { o.material = new THREE.MeshLambertMaterial({color: new THREE.Color(P[o.material.name] || P.cloth), emissive: 0x0c0818, flatShading: true, side: THREE.DoubleSide}); o.castShadow = true; o.receiveShadow = true; } });
       const box = new THREE.Box3().setFromObject(root), H0 = box.max.y, k = EN[type].h / H0;
       // 目：顔の前の面に、うすい色のたての だ円（モデルに目がないので）
       const ray = new THREE.Raycaster(), eyes = [];
@@ -292,6 +292,7 @@ export function makeNight(c) {
     st.kills = (st.kills || 0) + 1; kills++;
     c.addPower(e.T.pw);
     for (const [id, n, p] of [[ID.LOG, 3, 0.2], [ID.STONE, 3, 0.2]]) if (Math.random() < p) c.fx.dropItem(id, n, e.x, e.y + 0.6, e.z);
+    if (e.type !== 'boss' && e.type !== 'boss2' && Math.random() < 0.02) c.dropFukuro(e.x, e.y + 0.6, e.z);   // ふしぎなふくろ（もとは 地図のきれはし 2%・ふくろ 1%）
     if (Math.random() < 0.001) c.dropRecipe(e.x, e.y + 0.6, e.z);   // コワイノのレシピ（5つのうち まだ おぼえていない物）：0.1%
     if (e.type === 'boss') { st.bossKills = (st.bossKills || 0) + 1; st.ookDay = c.day(); for (const q of [...enemies]) if (q.type !== 'boss') hit(q, 9999, 0); c.fx.sparkle(e.x, e.y + 1.5, e.z, 50, new THREE.Color(1, 0.8, 0.5)); for (const [id, n] of [[ID.LOG, 6], [ID.STONE, 6]]) c.fx.dropItem(id, n, e.x, e.y + 0.8, e.z); }
     if (e.type === 'boss2') {   // ヨルノオオカゲ：勝ち。消えた所に、さいごのかけらが出る

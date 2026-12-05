@@ -8,7 +8,7 @@ import {makeLife} from './life.js';
 import {shapeQuads, shapeBoxes} from './shape.js';
 import {OTAKI, LEARN, KWR, GEAR, WELCOME, FIRST, gearAt} from './power.js';
 import {makeRain} from './rain.js';
-import {makeStump} from './stump.js';
+import {makeStump, loadStump} from './stump.js';
 import {makeNight, LIGHT} from './night.js';
 import {makeFinale} from './finale.js';
 import {GOALS, PROLOGUE, DREAM, INTRO, REST, GOD, E08, plain} from './story.js';
@@ -77,6 +77,7 @@ const BL = [
   {n: 'ききょうのたね', item: 'seed_bellf'},
   {n: 'サルビアのたね', item: 'seed_salvia'},
   {n: 'ゆりのたね', item: 'seed_lily'},
+  {n: 'ふしぎなふくろ', item: 'fukuro'},
   ...Object.keys(FURN).filter(k => !FURN[k].fixed).map(k => ({n: FURN[k].n, furn: k})),
 ];
 const WOODPATH = 19, HWALL = 20, LOGWALL = 21, PLASTER = 22, YOZORA = 23, FENCE = 24, GATE = 25, DOOR = 26, YDOOR = 27, PANE = 28, LADDER = 29, STAIRS = 30, SLOPE = 31, BRIDGE = 32, BEDGE = 33;
@@ -275,7 +276,7 @@ const SAMPLES = {
   fcloth: ['61589ac538', 'd6fd055650', '9b55ed379f'],
   twater: ['1856221d15', '15b3735de2', '7689d8c500', '8cb0dba7a9'],
   loomk: ['bdeafe2c64', 'c36dad1860', '5be427e58a'], knockw: ['b16e923e81', '44cd883b60', 'c00e91f7e0', 'b4f4e74b6b', 'ff0c586227'],
-  chop: ['1d86cabda1', '676cf2fa6d', 'a8dd704564'], treefall: ['9d8376a84b'], splash: ['05adadaa1c'], joyc: ['658e945ea5'], rain: ['7178ec736f'],
+  voice: ['fc5ad15d4b'], chop: ['1d86cabda1', '676cf2fa6d', 'a8dd704564'], treefall: ['9d8376a84b'], splash: ['05adadaa1c'], joyc: ['658e945ea5'], rain: ['7178ec736f'],
 };
 // ブロックの材質（ほる・置く音）と、上を歩く足音
 const BMAT = {19: 'twood', 20: 'twood', 21: 'twood', 22: 'tstone', 23: 'tstone', 24: 'twood', 25: 'twood', 26: 'twood', 27: 'twood', 28: 'twood', 29: 'twood', 30: 'twood', 31: 'tsoil', 32: 'twood', 33: 'twood', 1: 'tsoil', 2: 'tsoil', 3: 'tstone', 4: 'tstone', 5: 'tsoil', 6: 'tsoil', 7: 'tsoil', 8: 'twood', 9: 'twood', 10: 'tgrass', 11: 'tstone', 12: 'tstone', 13: 'twood', 14: 'tcloth', 17: 'tsoil', 18: 'tsoil'};
@@ -305,6 +306,36 @@ function playU(k, vol, rt) {
   src.playbackRate.value = (rt || 1) * (0.92 + Math.random() * 0.16);
   g.gain.value = vol * (0.85 + Math.random() * 0.3);
   src.connect(g); g.connect(AC.destination); src.start();
+}
+// 話し声：会話の声（js/audio.js の voiceStart）。ひとりずつ高さがちがう。しゃべっているあいだ、くりかえして鳴らす
+const VOICEVO = {'フタバ': 1.18, 'ノドカ': 1.02, 'ホノ': 1.1, 'アオ': 1.06, 'フウ': 1.16, [GOD]: 0.78, '？？？': 0.78, '？': 0.9, 'ヌシ': 0.55};
+const ELVO = {wood: 1.18, earth: 1.02, fire: 1.1, water: 1.06, wind: 1.16};
+let voiceNow = null;
+function voiceStart(who) {
+  voiceStop();
+  if (!AC || AC.state !== 'running') return;
+  const b = (SBUF.voice || [])[0]; if (!b) return;
+  const src = AC.createBufferSource(), g = AC.createGain(), cp = AC.createDynamicsCompressor();
+  src.buffer = b; src.loop = true; src.playbackRate.value = VOICEVO[who] || 1.12;
+  cp.threshold.value = -38; cp.ratio.value = 12; cp.knee.value = 4; cp.attack.value = 0.003; cp.release.value = 0.1;
+  const t = AC.currentTime; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.5, t + 0.03);
+  src.connect(g); g.connect(cp); cp.connect(AC.destination); src.start(0, Math.random() * b.duration * 0.5); voiceNow = {src, g};
+}
+function voiceStop() { if (!voiceNow) return; const v = voiceNow; voiceNow = null; try { const t = AC.currentTime; v.g.gain.setTargetAtTime(0, t, 0.04); v.src.stop(t + 0.2); } catch (e) { /* 止まっている */ } }
+// せいれいどうしのおしゃべり：短い話し声（遠いほど小さい）
+let murmurT = 0;
+function murmur(s) {
+  if (!AC || AC.state !== 'running' || voiceNow) return;
+  const now = performance.now() / 1000; if (now < murmurT) return;
+  const d = Math.hypot(s.x - pl.x, s.y - pl.y, s.z - pl.z); if (d > 22) return;
+  const b = (SBUF.voice || [])[0]; if (!b) return;
+  const vo = ELVO[s.el] || 1.12, dur = 0.35 + Math.random() * 0.6, t = AC.currentTime, src = AC.createBufferSource(), env = AC.createGain(), cp = AC.createDynamicsCompressor(), g = AC.createGain();
+  src.buffer = b; src.playbackRate.setValueAtTime(vo, t);
+  for (let x = t; x < t + dur;) { x += 0.08 + Math.random() * 0.08; src.playbackRate.linearRampToValueAtTime(vo * (0.92 + Math.random() * 0.18), x); }
+  env.gain.setValueAtTime(0, t); env.gain.linearRampToValueAtTime(0.8, t + 0.04); env.gain.setValueAtTime(0.8, t + dur - 0.08); env.gain.linearRampToValueAtTime(0, t + dur);
+  cp.threshold.value = -38; cp.ratio.value = 12; cp.knee.value = 4; cp.attack.value = 0.003; cp.release.value = 0.1; g.gain.value = 0.15 * Math.max(0, 1 - d / 22);
+  src.connect(env); env.connect(cp); cp.connect(g); g.connect(AC.destination); src.start(t, Math.random() * Math.max(0, b.duration - dur - 0.1)); src.stop(t + dur + 0.05);
+  murmurT = now + dur + 0.15 + Math.random() * 0.5;
 }
 // 雨の音：くりかえし鳴らして、大きさだけかえる
 const RAINVOL = 0.45;                    // 雨の音の大きさ（ゲームと同じ）
@@ -910,7 +941,7 @@ function place() {
   const it = inv[sel];
   if (!it) return;
   const id = it.id;
-  if (BL[id].item) { if (id !== undefined && BL[id].item.startsWith('seed_')) plantSeed(id, x, y, z, it); return; }   // 素材は置けない（たねは うえる）
+  if (BL[id].item) { if (BL[id].item.startsWith('seed_')) plantSeed(id, x, y, z, it); else if (BL[id].item === 'fukuro') openFukuro(it); return; }   // 素材は置けない（たねは うえる）
   if (BL[id].furn) { putFurn(BL[id].furn, x, y, z, it); return; }
   if (BL[id].shape) { putShape(id, x, y, z, it); return; }
   if (solid(id)) {
@@ -923,6 +954,55 @@ function place() {
   fx.placeBlock(id, x, y, z); fx.hand.place();
   if (--it.n <= 0) inv[sel] = null;
   drawBar();
+}
+// ---- 冒険で見つかる物：宝のしるし（光る×・ほると、ふしぎなふくろと、ときどき家具）・ふしぎなふくろ（あけると、素材・たね・家具など） ----
+// もとの treasure.js：宝＝ふしぎなふくろ1こと、家具1つ（神殿から12マスより遠い所）。ふくろ＝素材2しゅるい（8こ・5こ）40%・たね3こ 25%・丸太10こ 15%・ふしぎな種 10%・地図のきれはし 7%・家具 3%
+const FURNPOOL = () => Object.keys(FURN).filter(k => !FURN[k].fixed && !KWR.has(k) && FURN[k].cat !== 'guard').map(k => FURNID[k]);
+const TRMATS = ['wood', 'stone', 'eda', 'shina', 'kasa', 'funba'], TRSEEDS = ['seed_clover', 'seed_bellf', 'seed_salvia', 'seed_lily'];
+const tpick = L => L[Math.floor(Math.random() * L.length)];
+function giveFound(id, n) { const l = addItem(id, n); if (l) fx.dropItem(id, l, pl.x, pl.y + 1, pl.z); feedAdd(id, n - l || n); drawBar(); }
+function openFukuro(it) {
+  if (--it.n <= 0) inv[sel] = null;
+  const q = Math.random(), got = [];
+  if (q < 0.4) { const a = tpick(TRMATS); let b = tpick(TRMATS); if (b === a) b = TRMATS[(TRMATS.indexOf(a) + 1) % TRMATS.length]; giveFound(MATID[a], 8); giveFound(MATID[b], 5); got.push(BL[MATID[a]].n + '×8', BL[MATID[b]].n + '×5'); }
+  else if (q < 0.65) { const k = MATID[tpick(TRSEEDS)]; giveFound(k, 3); got.push(BL[k].n + '×3'); }
+  else if (q < 0.8) { giveFound(LOG, 10); got.push('丸太×10'); }
+  else if (q < 0.9) { giveFound(MATID.seed_bellf, 1); got.push('ふしぎな種（ききょう）'); }
+  else if (q < 0.97) { treasureMarks(1); got.push('宝の場所のしるし'); }
+  else { const f = tpick(FURNPOOL()); giveFound(f, 1); got.push(BL[f].n); }
+  playU('wdone', 0.6, 1.4); fx.sparkle(pl.x, pl.y + 1.2, pl.z, 14); toast('ふしぎなふくろ：' + got.join('・')); drawBar();
+}
+let trMesh = new Map();
+function trShow() {
+  for (const [k, m] of trMesh) if (!(st.tr || []).some(p => p.join() === k)) { scene.remove(m); trMesh.delete(k); }
+  for (const p of st.tr || []) {
+    const k = p.join(); if (trMesh.has(k)) continue;
+    const g = new THREE.Group(), M = new THREE.MeshBasicMaterial({color: 0xffd257, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending});
+    for (const r of [0.785, -0.785]) { const b = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.2), M); b.rotation.x = -Math.PI / 2; b.rotation.z = r; b.position.y = 0.04; g.add(b); }
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 4.5, 8, 1, true), new THREE.MeshBasicMaterial({color: 0xffe9a0, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending})); beam.position.y = 2.2; g.add(beam);
+    g.position.set(p[0] + 0.5, p[1] + 1.02, p[2] + 0.5); scene.add(g); trMesh.set(k, g);
+  }
+}
+function treasureMarks(n) {
+  const h = home, out = [];
+  for (let t = 0; t < 400 && out.length < n; t++) {
+    const a = Math.random() * 6.283, r = 14 + Math.random() * 34, x = Math.floor(h.x + Math.cos(a) * r), z = Math.floor(h.z + Math.sin(a) * r);
+    if (!inW(x, 0, z)) continue;
+    const y = topY(x, z), id = get(x, y, z);
+    if (y < SEA + 1 || (id !== GRASS && id !== DIRT && id !== DRY) || get(x, y + 1, z) || (st.tr || []).some(q => Math.hypot(q[0] - x, q[2] - z) < 6) || out.some(q => Math.hypot(q[0] - x, q[2] - z) < 6)) continue;
+    out.push([x, y, z]);
+  }
+  st.tr = [...(st.tr || []), ...out]; trShow(); saveT = saveT || 1;
+}
+// 宝のしるしの地面をほったとき
+function treasureDug(x, y, z) {
+  const i = (st.tr || []).findIndex(q => q[0] === x && q[2] === z && Math.abs(q[1] - y) <= 1);
+  if (i < 0) return;
+  st.tr.splice(i, 1); trShow();
+  giveFound(MATID.fukuro, 1); let f = '';
+  if (Math.random() < 0.7) { const id = tpick(FURNPOOL()); giveFound(id, 1); f = '・' + BL[id].n; }
+  fx.sparkle(x + 0.5, y + 1, z + 0.5, 40); fx.dust(x + 0.5, y + 0.6, z + 0.5, 12, 1.4); playU('wdone', 0.8, 1.2); shake = 0.3;
+  toast('宝をほりあてた！ ふしぎなふくろ' + f); addPower(2); saveT = saveT || 1;
 }
 // たねをうえる：草・かわいた土の上に、花（うえた花は、つむと また たねになる）
 function plantSeed(id, x, y, z, it) {
@@ -1051,6 +1131,7 @@ function digStep(dt) {
       // まわりに水があれば、ほった所に水が入る
       const wet = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, -1]].some(d => get(aim.x + d[0], aim.y + d[1], aim.z + d[2]) === WATER);
       setBlock(aim.x, aim.y, aim.z, wet ? WATER : 0);
+      treasureDug(aim.x, aim.y, aim.z);
       sndBreak(BMAT[cur]);
       fx.breakBlock(cur, aim.x, aim.y, aim.z);
       fx.dropItem(BL[cur].drop || cur, 1, aim.x + 0.5, aim.y + 0.5, aim.z + 0.5);
@@ -1494,18 +1575,88 @@ function talkChoice(c0) {
   const box = $('talkOpts'); box.innerHTML = ''; box.style.display = 'flex'; $('talkWho').textContent = ''; $('talkTxt').textContent = '';
   for (const o of c0.opts) { const b = el('button', 'pri'); b.textContent = o.t; b.onclick = e => { e.stopPropagation(); box.style.display = 'none'; st.ch[c0.choice] = o.v; saveT = saveT || 1; talkL.splice(talkI + 1, 0, ...o.lines); if (++talkI >= talkL.length) talkEnd(false); else talkDraw(); }; box.appendChild(b); }
 }
+// 話しているせいれい：名前 → せいれい。行のしるし（#joy など）→ 話す動き・顔
+const NAMEEL = {'フタバ': 'wood', 'ノドカ': 'earth', 'ホノ': 'fire', 'アオ': 'water', 'フウ': 'wind'};
+const spOf = name => NAMEEL[name] && sps.find(q => q.el === NAMEEL[name]);
+function talkMo(txt) {
+  const m = /^#([^|]*)\|/.exec(txt), k = m ? m[1] : '';
+  if (/joy|heart|wave/.test(k)) return ['talkjoy', 'hap'];
+  if (/worry|sigh|cry|teary|hush|sad/.test(k)) return ['talksad', 'sad'];
+  if (/think/.test(k)) return ['talkthink', 'n'];
+  if (/surprise|alarm|scared|danger|shake/.test(k)) return ['talkshock', 'shock'];
+  if (/nod|proud/.test(k)) return ['talkproud', 'brave'];
+  return ['talk', 'n'];
+}
+// 話す人の顔：せいれいは、ゲームの3Dのせいれいを一度だけ小さく写した絵。カミサマ・ヌシは色の玉
+const PORT = {};
+async function makePortraits(cloth) {
+  const sc = new THREE.Scene(), sp2 = new Spirits(sc); await sp2.load(cloth, '../');
+  const W0 = 192, rt = new THREE.WebGLRenderTarget(W0, W0, {samples: 4}); rt.texture.colorSpace = THREE.SRGBColorSpace;
+  const cam = new THREE.PerspectiveCamera(24, 1, 0.1, 30), buf = new Uint8Array(W0 * W0 * 4), cvs = document.createElement('canvas'); cvs.width = cvs.height = W0;
+  const keep = {sc: U.sunC.value.clone(), am: U.ambC.value.clone(), dk: U.dk.value, sv: U.sunV.value.clone(), vi: U.viewInv.value.clone()}, oc = renderer.getClearColor(new THREE.Color()), oa = renderer.getClearAlpha(), ort = renderer.getRenderTarget();
+  U.sunC.value.set(1, 0.97, 0.9); U.ambC.value.set(0.8, 0.84, 0.95); U.dk.value = 0;
+  for (const el of ELS) {
+    sp2.set([{el, x: 0, y: 0, z: 0, gy: 0, yaw: 0, mo: 'stand', ph: 0, fm: 'hap', cheek: true, an: false}]);
+    cam.position.set(0.15, spH * 0.78, 2.6); cam.lookAt(0, spH * 0.7, 0); cam.updateMatrixWorld(true);
+    U.sunV.value.copy(sunDir).transformDirection(cam.matrixWorldInverse); U.viewInv.value.setFromMatrix4(cam.matrixWorld); U.time.value = 0;
+    renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(sc, cam); renderer.readRenderTargetPixels(rt, 0, 0, W0, W0, buf);
+    const g = cvs.getContext('2d'), im = g.createImageData(W0, W0);
+    for (let y = 0; y < W0; y++) im.data.set(buf.subarray((W0 - 1 - y) * W0 * 4, (W0 - y) * W0 * 4), y * W0 * 4);
+    g.putImageData(im, 0, 0); PORT[el] = cvs.toDataURL('image/png');
+  }
+  renderer.setRenderTarget(ort); renderer.setClearColor(oc, oa); U.sunC.value.copy(keep.sc); U.ambC.value.copy(keep.am); U.dk.value = keep.dk; U.sunV.value.copy(keep.sv); U.viewInv.value.copy(keep.vi);
+  sp2.set([]); rt.dispose();
+}
+function portShow(who) {
+  const e = $('talkPort'), el = who && NAMEEL[who];
+  if (!who) { e.className = 'none'; return; }
+  e.className = ''; e.style.borderColor = NAMEC[who] || '#ffd257';
+  if (el && PORT[el]) { e.style.backgroundImage = 'url(' + PORT[el] + ')'; return; }
+  const col = who === GOD ? ['#fff3b0', '#e0a830'] : who === 'ヌシ' ? ['#ffffff', '#cfd8ff'] : ['#d8d0e8', '#7a6fa0'];
+  e.style.backgroundImage = 'radial-gradient(circle at 35% 30%,' + col[0] + ',' + col[1] + ')';
+}
+let talkSp = [], talkSpk = null;
+function talkHolds(who, txt) {
+  talkSpk = spOf(who) || null;
+  for (const q of talkSp) { if (q === talkSpk) { const [mo, fm] = talkMo(txt); life.hold(q, mo, fm); } else life.hold(q, 'storyListen', 'n'); }
+}
 function talkDraw() {
   if (talkL[talkI][0] && talkL[talkI][0].choice) { clearInterval(talkTy); $('talk').classList.remove('done'); talkChoice(talkL[talkI][0]); return; }
   const [who, txt] = talkL[talkI];
   const w = $('talkWho'); w.textContent = who; w.style.color = NAMEC[who] || '#fff'; w.style.display = who === '？？？' ? 'none' : '';
+  talkHolds(who, txt); portShow(who);
   $('talkSkip').style.display = talkSkip ? '' : 'none';
   talkChars = 0; clearInterval(talkTy);
   const full = plain(txt), p = $('talkTxt');
   p.textContent = ''; $('talk').classList.remove('done');
-  talkTy = setInterval(() => { talkChars++; p.textContent = full.slice(0, talkChars); if (talkChars >= full.length) { clearInterval(talkTy); $('talk').classList.add('done'); } }, 32);
+  voiceStart(who);
+  talkTy = setInterval(() => { talkChars++; p.textContent = full.slice(0, talkChars); if (talkChars >= full.length) { clearInterval(talkTy); voiceStop(); $('talk').classList.add('done'); } }, 32);
 }
-// lines を話す。おわったら cb。skip：とばせる場面
-function talkStart(lines, cb, skip) {
+// 話すせいれいを、守り神のそばへ呼ぶ（歩いてくる。着かなければ、そばへ来る）。つぎへ cb
+let callWait = null;
+function callSpirits(list, cb) {
+  const far = list.filter(q => Math.hypot(q.x - pl.x, q.z - pl.z) >= 3.7 && !q.hold);
+  if (!far.length) { cb(); return; }
+  for (const q of far) if (!life.come(q)) arriveNear(q);
+  callWait = {list: far, t: 0, cb};
+}
+function arriveNear(q) {
+  const a = Math.random() * 6.283, x = pl.x + Math.cos(a) * 2.4, z = pl.z + Math.sin(a) * 2.4, y = topY(Math.floor(x), Math.floor(z)) + 1;
+  fx.sparkle(q.x, q.y + 0.6, q.z, 8); life.stop(q); q.x = x; q.z = z; q.y = y; q.vy = 0; fx.sparkle(x, y + 0.6, z, 8);
+}
+function callStep(dt) {
+  if (!callWait) return;
+  const w = callWait; w.t += dt;
+  const arrived = w.list.every(q => Math.hypot(q.x - pl.x, q.z - pl.z) < 4.0);
+  if (arrived || w.t > 14) { for (const q of w.list) if (Math.hypot(q.x - pl.x, q.z - pl.z) >= 4.0) arriveNear(q); callWait = null; w.cb(); }
+}
+// lines を話す。おわったら cb。skip：とばせる場面。opts.call：話すせいれいを先に呼ぶ
+function talkStart(lines, cb, skip, opts) {
+  const names = [...new Set(lines.map(l => l[0]).filter(n => typeof n === 'string'))], sp = names.map(spOf).filter(Boolean);
+  const open = () => { talkSp = sp.filter(q => Math.hypot(q.x - pl.x, q.z - pl.z) < 30); talkOpen(lines, cb, skip); };
+  if (opts && opts.call && sp.length) callSpirits(sp, open); else open();
+}
+function talkOpen(lines, cb, skip) {
   talkL = lines.slice(); talkI = 0; talkEnd0 = cb || null; talkSkip = !!skip; talkOn = true;
   $('talk').style.display = 'block'; paused = true; digging = false;
   if (document.pointerLockElement) document.exitPointerLock();
@@ -1513,12 +1664,12 @@ function talkStart(lines, cb, skip) {
 }
 function talkNext(force) {
   if (!talkOn || $('talkOpts').style.display === 'flex') return;
-  if (!force && $('talkTxt').textContent.length < talkLine().length) { clearInterval(talkTy); $('talkTxt').textContent = talkLine(); $('talk').classList.add('done'); return; }
+  if (!force && $('talkTxt').textContent.length < talkLine().length) { clearInterval(talkTy); voiceStop(); $('talkTxt').textContent = talkLine(); $('talk').classList.add('done'); return; }
   if (++talkI >= talkL.length) { talkEnd(false); return; }
   talkDraw();
 }
 function talkEnd() {
-  clearInterval(talkTy);
+  clearInterval(talkTy); voiceStop(); for (const q of talkSp) life.release(q); talkSp = []; talkSpk = null; portShow(null);
   talkOn = false; $('talk').style.display = 'none';
   const cb = talkEnd0; talkEnd0 = null; talkL = null;
   paused = false; last = performance.now(); stWait = 2.5; saveT = saveT || 1;
@@ -1534,7 +1685,7 @@ function dreamOn(on) { const d = $('dream'); if (on) { d.style.display = 'block'
 function storyBegin() {
   if (nostory || stBegun) return;
   stBegun = true;
-  if (st.ph === 'new') talkStart(PROLOGUE, () => { dreamOn(true); setTimeout(() => talkStart(DREAM, () => { dreamOn(false); setTimeout(() => talkStart(INTRO, () => { st.ph = 'talk'; goalDraw(); }, true), 1200); }, true), 1200); }, true);
+  if (st.ph === 'new') talkStart(PROLOGUE, () => { dreamOn(true); setTimeout(() => talkStart(DREAM, () => { dreamOn(false); setTimeout(() => talkStart(INTRO, () => { st.ph = 'talk'; goalDraw(); }, true, {call: true}), 1200); }, true), 1200); }, true);
   else goalDraw();
 }
 // 調べ（story.js の field）：切り株のそばに家具を置いて、近づくと、場面がはじまる
@@ -1606,18 +1757,23 @@ function kageStep() {
   const k = st.kg; if (!k || k.done) return;
   if (!k.mark && dayNo() > k.day) kagePlace();
   if (k.mark) kageShow();
-  if (k.mark && !k.look && Math.hypot(k.mark[0] + 0.5 - pl.x, k.mark[2] + 0.5 - pl.z) < 3.2) { k.look = true; k.taleDay = dayNo(); k.taleLate = hourAt(daySec) >= 18; toast('大きな、つめたいあと……'); saveT = saveT || 1; }
+  if (k.mark && !k.look && Math.hypot(k.mark[0] + 0.5 - pl.x, k.mark[2] + 0.5 - pl.z) < 4.0) { k.look = true; k.taleDay = dayNo(); k.taleLate = hourAt(daySec) >= 18; toast('大きな、つめたいあと……'); saveT = saveT || 1; }
   const h = hourAt(daySec);
   if (k.look && (dayNo() > k.taleDay || k.taleLate === false) && h >= 18 && h < 20) { k.done = true; saveT = saveT || 1; }
 }
 function goalDraw() {
   const g = GOALS[st.i], r = !g;
   $('goal').style.display = st.ph === 'new' ? 'none' : 'block';
+  { const t = r ? REST.text : g.text; if ($('goalT').textContent !== t) { const gp = $('goal'); gp.classList.remove('new'); void gp.offsetWidth; gp.classList.add('new'); if (st.ph !== 'new' && $('goalT').textContent) playU('wdone', 0.35, 1.6); } }
   $('goalT').textContent = r ? REST.text : g.text;
-  $('goalH').textContent = r ? REST.how : g.fin ? fin.hint(g.fin) : g.kage ? kageHint() : g.field ? fieldHint(g) : (g.prog ? g.prog(GCTX) + '　' : '') + g.how;
+  const ht = r ? REST.how : g.fin ? fin.hint(g.fin) : g.kage ? kageHint() : g.field ? fieldHint(g) : (g.prog ? g.prog(GCTX) + '　' : '') + g.how;
+  $('goalH').textContent = ht;
+  // 「3/5」のような数があれば、棒でも見せる
+  const m = !r && /(\d+)\s*\/\s*(\d+)/.exec(ht), bar = $('goalBar');
+  if (m && +m[2] > 0) { bar.style.display = 'block'; bar.firstChild.style.width = Math.min(100, +m[1] / +m[2] * 100) + '%'; } else bar.style.display = 'none';
 }
 function storyStep(dt) {
-  if (nostory || talkOn || st.ph === 'new' || !stBegun) return;
+  if (nostory || talkOn || callWait || st.ph === 'new' || !stBegun) return;
   if (fin) fin.step(dt, GOALS[st.i]);
   if (stWait > 0) { stWait -= dt; return; }
   const g = GOALS[st.i];
@@ -1625,7 +1781,7 @@ function storyStep(dt) {
   if (st.ph === 'talk') {
     goalDraw();
     const go = () => { giveAll(g.give); st.ph = 'go'; goalStart(g); goalDraw(); };
-    if (g.talk) talkStart(g.talk, go); else go();
+    if (g.talk) talkStart(g.talk, go, false, {call: true}); else go();
     return;
   }
   stChk -= dt;
@@ -1637,8 +1793,41 @@ function storyStep(dt) {
   if (g.fin ? fin.done(g.fin) : g.field ? !!(st.fd && st.fd[g.id]) : g.check(GCTX)) {
     playU('wdone', 0.6, 1.3);
     if (!g.story) { st.i++; st.ph = 'talk'; goalDraw(); return; }
-    talkStart(typeof g.story === 'function' ? g.story({choice: st.ch.futabaBrave}) : g.story, () => { if (g.pay) for (const k in g.pay) takeN(MATID[k], g.pay[k]); giveAll(g.give2, g.msg2); if (g.shard) { addShard(); toast('ヌシのかけらが、御神木にとどいた（' + st.shards + '/3）'); } if (g.kage && kageMesh) { scene.remove(kageMesh); kageMesh = null; } if (g.enemy) { st.enemy = true; lightBtnShow(); } st.i++; st.ph = 'talk'; goalDraw(); });
+    talkStart(typeof g.story === 'function' ? g.story({choice: st.ch.futabaBrave}) : g.story, () => { if (g.pay) for (const k in g.pay) takeN(MATID[k], g.pay[k]); giveAll(g.give2, g.msg2); if (g.shard) { addShard(); toast('ヌシのかけらが、御神木にとどいた（' + st.shards + '/3）'); } if (g.kage && kageMesh) { scene.remove(kageMesh); kageMesh = null; } if (g.enemy) { st.enemy = true; lightBtnShow(); } st.i++; st.ph = 'talk'; goalDraw(); }, false, {call: true});
   }
+}
+// ---- 目標のしるし：見えている所は 目じるし、見えない方向は 画面のふちの矢と 距離（どこへ行くか を探させない） ----
+const ptr = $('ptr'), ptrD = ptr.querySelector('.d'), ptrAr = ptr.querySelector('.ar'), PV = new THREE.Vector3();
+function goalTarget() {
+  const g = GOALS[st.i]; if (!g || st.ph !== 'go' || talkOn) return null;
+  const tp = furn.list.find(o => o.id === 'temple');
+  const near = L => L.filter(Boolean).sort((a, b) => Math.hypot(a[0] - pl.x, a[2] - pl.z) - Math.hypot(b[0] - pl.x, b[2] - pl.z))[0] || null;
+  if (g.id === 'statue' || g.id === 'fire' || g.id === 'water' || g.id === 'wind' || g.id === 'summon') return tp ? [tp.x + 1.5, tp.y + 1.2, tp.z + 1] : null;
+  if (g.kage) return st.kg && st.kg.mark && !st.kg.look ? [st.kg.mark[0] + 0.5, st.kg.mark[1] + 0.5, st.kg.mark[2] + 0.5] : null;
+  if (g.field || g.id === 'tower') return stump ? [stump.x, stump.y + 1.2, stump.z] : null;
+  if (g.fin === 'lv5') return near((st.fp || []).filter((p, i) => !(st.fpGot || []).includes(i)).map(p => [p[0] + 0.5, p[1] + 1, p[2] + 0.5]));
+  if (g.fin === 'wood6') return (st.sdGot || []).length < 5 ? near((st.sd || []).filter((p, i) => !(st.sdGot || []).includes(i)).map(p => [p[0] + 0.5, p[1] + 1, p[2] + 0.5])) : stump && [stump.x, stump.y + 1.2, stump.z];
+  if (g.fin === 'nushi') return st.finalWon && st.shardAt && !st.shardTaken ? [st.shardAt[0] + 0.5, st.shardAt[1] + 1, st.shardAt[2] + 0.5] : st.finalWon && stump ? [stump.x, stump.y + 1.2, stump.z] : null;
+  return null;
+}
+function ptrUpdate() {
+  const t = !paused && goalTarget();
+  if (!t) { ptr.style.display = 'none'; return; }
+  const dx = t[0] - pl.x, dz = t[2] - pl.z, d = Math.hypot(dx, dz);
+  if (d < 2.5) { ptr.style.display = 'none'; return; }
+  PV.set(t[0], t[1], t[2]).project(camera);
+  const w = innerWidth, h = innerHeight, front = PV.z < 1 && ((t[0] - camera.position.x) * -Math.sin(yaw) + (t[2] - camera.position.z) * -Math.cos(yaw)) > 0;
+  let x = (PV.x + 1) / 2 * w, y = (1 - PV.y) / 2 * h, on = front && x > 24 && x < w - 24 && y > 24 && y < h - 24, rot;
+  const mx = 40, top = 120, bot = h - 130;
+  if (!on) {   // 画面の外：中心から目標への向きで、ふちに
+    let ax = dx * Math.cos(yaw) - dz * Math.sin(yaw), az = -(dx * Math.sin(yaw) + dz * Math.cos(yaw));   // 自分の向きから見た 右・前
+    const ang = Math.atan2(ax, az); rot = ang;
+    const cx = w / 2, cy = (top + bot) / 2, rx = w / 2 - mx, ry = (bot - top) / 2, sx = Math.sin(ang), sy = -Math.cos(ang), k = Math.min(Math.abs(sx) > 1e-4 ? rx / Math.abs(sx) : 1e9, Math.abs(sy) > 1e-4 ? ry / Math.abs(sy) : 1e9);
+    x = cx + sx * k; y = cy + sy * k;
+  } else { rot = Math.PI; y -= 6; }
+  ptr.style.display = 'block'; ptr.classList.toggle('on', on);
+  ptr.style.transform = 'translate(' + x.toFixed(0) + 'px,' + y.toFixed(0) + 'px)';
+  ptrAr.style.transform = on ? 'rotate(180deg)' : 'rotate(' + rot.toFixed(3) + 'rad)'; ptrD.textContent = Math.round(d) + 'm';
 }
 // ---- 守り神の光：ねらった所（コワイノか地面）に光を落とす。パワー1・つぎまで 10秒（強化でみじかく） ----
 const lightBtn = $('lightBtn');
@@ -1794,7 +1983,11 @@ const DT = 1 / 60;
 function frame(now) {
   requestAnimationFrame(frame);
   let el = Math.min(0.1, (now - last) / 1000); last = now;
+  if (talkOn) {   // お話のあいだ：話しているせいれいの動き・ふきだしだけすすむ。自分は話し手のほうを向く
+    life.step(el); if (talkSpk) { const dx = talkSpk.x - pl.x, dz = talkSpk.z - pl.z, ty = Math.atan2(-dx, -dz), tp = Math.atan2(talkSpk.y + 0.8 - (pl.y + EYE), Math.hypot(dx, dz)); let dy = ty - yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); yaw += dy * Math.min(1, el * 3.5); pitch += (tp - pitch) * Math.min(1, el * 3.5); }
+  }
   if (!paused) {
+    callStep(el);
     acc += el;
     while (acc >= DT) { step(DT); life.step(DT); night.step(DT); lightCd = Math.max(0, lightCd - DT); acc -= DT; }
     furn.flicker(now / 1000);
@@ -1825,6 +2018,8 @@ function frame(now) {
     if (ck !== clockKind) { clockKind = ck; clockBody.innerHTML = CLOCK_IC[day ? 'day' : 'night']; clockWx.innerHTML = wk === 'sun' ? '' : CLOCK_IC[wk]; clockWx.style.display = wk === 'sun' ? 'none' : ''; }
   }
   if (saveT) { saveT += el; if (saveT > 2) save(); }
+  ptrUpdate();
+  if (st.enemy) { const L = LIGHT[pw.gear.light][3], k = lightCd > 0 ? 1 - lightCd / L : 1; lightBtn.style.setProperty('--p', (k * 360).toFixed(0) + 'deg'); lightBtn.classList.toggle('cd', lightCd > 0); lightBtn.querySelector('.n').textContent = lightCd > 0 ? Math.ceil(lightCd) : ''; }
   // せいれいの色：ゲームと同じ光の数字（日なた・かげ・日の向き）
   camera.updateMatrixWorld();
   U.time.value = now / 1000;
@@ -1882,6 +2077,7 @@ async function boot() {
   spirits = new Spirits(scene);
   await spirits.load(cloth, '../');
   spH = spirit3dHeight();
+  try { await makePortraits(cloth); } catch (e) { console.warn('portraits', e); }
   home = startCell();
   // 材料置き場：はじめの場所のそば（せいれいが、とった物を運ぶ所。箱がいっぱいでも、いつも入る）
   if (!furn.yard()) {
@@ -1893,12 +2089,14 @@ async function boot() {
   }
   // 神殿：はじめの場所から北へ少しはなれた、たいらな所（地面をならして、3×2マスの神殿を置く）。パワーをわたす場所
   if (!furn.list.some(o => o.id === 'temple')) placeTemple();
+  if (!st.tr) { st.tr = []; treasureMarks(10); } trShow();
+  await loadStump('./');
   placeStump(); stumpGrow();
   const SPSHAPE = ['door', 'gate', 'ladder'];   // せいれいが通れる形（ドアは、せいれいがあける）
   life = makeLife({get, solid: id => solid(id) && !(BL[id].shape && SPSHAPE.includes(BL[id].shape)), stand: id => solid(id) && !(BL[id].shape && ['fence', 'edge', 'gate', 'door', 'pane', 'ladder'].includes(BL[id].shape)), inW, topY, hitsAt: (x, y, z, r, h) => hitsAt(x, y, z, r, h, true), landY: (x, y, z) => landY(x, y, z, SP_R, spH), W, H, GRAV, ID: {WATER, STONE, GRASS, TRUNK}, home: () => ({x: home.x + 0.5, z: home.z + 0.5}), spirits, spH: () => spH,
     trees, treeList, TREEKIND, cut: cutTrees, picked, fellTree, setBlock, fx, sfx: playU, pl, hour: () => hourAt(daySec), time: () => daySec, day: dayNo,
     dh: () => ((hourAt(daySec + DT) - hourAt(daySec)) + 24) % 24, rainK: () => wx.rain, decorAt, mow, mowed, save: () => { saveT = saveT || 1; }, camera, bubbles: $('bubbles'),
-    furn, MAT: MATID, orderDone, elements: () => pw.els, get night() { return night; }, onTalk: () => { st.talks = (st.talks || 0) + 1; },
+    furn, MAT: MATID, orderDone, elements: () => pw.els, get night() { return night; }, frozen: () => talkOn, onTalk: () => { st.talks = (st.talks || 0) + 1; }, murmur,
     near: (x, y, z) => [pl, ...sps].some(o => Math.abs(o.x - x - 0.5) < 1.2 && Math.abs(o.z - z - 0.5) < 1.2 && Math.abs(o.y - y - 1) < 1.5)});
   sps = life.sps; SP_R = life.SP_R;
   night = makeNight({scene, get, solid, inW, W, H, BL, state: st, camera,
@@ -1906,6 +2104,7 @@ async function boot() {
     home: () => home, shake: t => { shake = t; }, talk: L => talkStart(L || E08), hour: () => hourAt(daySec), day: dayNo, sps: () => sps, life, fx, sfx: playU, toast, addPower, setBlock, topY, furn, wxRain: () => wx.rain,
     lit: (x, y, z) => furn.list.some(o => FURN[o.id].light && Math.hypot(o.x + 0.5 - x, o.z + 0.5 - z) < 5),
     treeTarget: () => stump && !st.cleared ? {x: stump.x, y: stump.y, z: stump.z, tree: true, cd: {}} : null, loseFinal: () => { st.finalDay = dayNo() + 3; st.finalLose = (st.finalLose || 0) + 1; },
+    dropFukuro: (x, y, z) => fx.dropItem(MATID.fukuro, 1, x, y, z),
     dropRecipe: (x, y, z) => { const L = [...KWR].filter(k => !pw.know[k]); if (!L.length) return; const k = L[Math.floor(Math.random() * L.length)]; pw.know[k] = true; saveT = saveT || 1; fx.sparkle(x, y, z, 14); toast('コワイノのレシピを おぼえた：' + FURN[k].n); }});
   await night.load('./kw/');
   fin = makeFinale({scene, st, pl, SEA, ID: {GRASS, DIRT, DRY}, get, inW, topY, furn, get stump() { return stump; }, home: () => home, sps: () => sps, life, night, fx, sfx: playU, toast, talk: (L, cb) => talkStart(L, cb), talkOn: () => talkOn,
@@ -1916,7 +2115,7 @@ async function boot() {
   if (d && d.cnt) Object.assign(life.cnt, d.cnt);
   resize();
   drawBar();
-  window.CRAFT = {get pw() { return pw; }, get night() { return night; }, castLight, lightBtnShow, get lightCd() { return lightCd; }, setLightCd: v => { lightCd = v; }, story: {get stump() { return stump; }, stumpHas, fieldHint, get st() { return st; }, GOALS, skip: () => talkEnd(true), get on() { return talkOn; }, get line() { return talkL ? talkL[talkI] : null; }, next: () => talkNext(true), goal: () => $('goalT').textContent, bellfN: () => planted && [...planted.values()].filter(k => k === 'bellf').length},  known, offer, learn, gearUp, welcome, learnAll: () => { for (const k in LEARN) pw.know[k] = true; }, welcomeAll: () => { pw.pt += 1000; while (FIRST.some(e => !pw.els.includes(e))) welcome(); }, setAim: a => { aim = a; }, putFurn, plantSeed, digStep, planted, icon, putShape, toggleShape, save, hitsSp: (x, y, z) => hitsAt(x, y, z, SP_R, spH, true), walkTo: (tx, tz, sec) => { yaw = Math.atan2(-(tx - pl.x), -(tz - pl.z)); keys.KeyW = true; window.CRAFT.run(sec); keys.KeyW = false; }, holdFwd: sec => { keys.KeyW = true; window.CRAFT.run(sec); keys.KeyW = false; }, weedAt, furn, FURN, FURNID, MATID, openFurn, order, makeSelf, place, setSel: i => { sel = i; drawBar(); }, aim: () => aim, frameAim: () => { aim = ray(); return aim; }, get daySec() { return daySec; }, get snd() { return Object.fromEntries(Object.entries(SBUF).map(([k, v]) => [k, v.filter(Boolean).length])); }, hourAt, setDay: v => { daySec = v; }, get, setBlock, pl, ray, chunks, world, look, get inv() { return inv; }, addItem, pickup, craft, RECIPES, dbg: {scene, sun, renderer, camera, hemi, post}, treeList, get fx() { return fx; }, fellTree, dig: v => { digging = v; }, get sps() { return sps; }, life, wx, cut: cutTrees, setWx: k => { wxForce = k; }, regrow, mowed, picked, spRay, setView: (y, p) => { yaw = y; pitch = p; }, get spH() { return spH; }, spTap, run: sec => { for (let t = 0; t < sec; t += DT) { step(DT); life.step(DT); night.step(DT); lightCd = Math.max(0, lightCd - DT); storyStep(DT); daySec += DT; wxStep(DT); if ((growT -= DT) <= 0) { growT = 2; regrow(); } } }, digAt: (x, y, z) => { const got = get(x, y, z); setBlock(x, y, z, 0); addItem(BL[got].drop || got, 1); drawBar(); }};   // たしかめ用
+  window.CRAFT = {talk: (L, cb, sk, o) => talkStart(L, cb, sk, o), get pw() { return pw; }, get portraits() { return PORT; }, get callWait() { return !!callWait; }, ptrUpdate, get night() { return night; }, castLight, lightBtnShow, get lightCd() { return lightCd; }, setLightCd: v => { lightCd = v; }, story: {get stump() { return stump; }, stumpHas, fieldHint, get st() { return st; }, GOALS, skip: () => talkEnd(true), get on() { return talkOn; }, get line() { return talkL ? talkL[talkI] : null; }, next: () => talkNext(true), goal: () => $('goalT').textContent, bellfN: () => planted && [...planted.values()].filter(k => k === 'bellf').length},  known, offer, learn, gearUp, welcome, learnAll: () => { for (const k in LEARN) pw.know[k] = true; }, welcomeAll: () => { pw.pt += 1000; while (FIRST.some(e => !pw.els.includes(e))) welcome(); }, setAim: a => { aim = a; }, putFurn, plantSeed, digStep, planted, icon, putShape, toggleShape, save, hitsSp: (x, y, z) => hitsAt(x, y, z, SP_R, spH, true), walkTo: (tx, tz, sec) => { yaw = Math.atan2(-(tx - pl.x), -(tz - pl.z)); keys.KeyW = true; window.CRAFT.run(sec); keys.KeyW = false; }, holdFwd: sec => { keys.KeyW = true; window.CRAFT.run(sec); keys.KeyW = false; }, weedAt, furn, FURN, FURNID, MATID, openFurn, order, makeSelf, place, setSel: i => { sel = i; drawBar(); }, aim: () => aim, frameAim: () => { aim = ray(); return aim; }, get daySec() { return daySec; }, get snd() { return Object.fromEntries(Object.entries(SBUF).map(([k, v]) => [k, v.filter(Boolean).length])); }, hourAt, setDay: v => { daySec = v; }, get, setBlock, pl, ray, chunks, world, look, get inv() { return inv; }, addItem, pickup, craft, RECIPES, dbg: {scene, sun, renderer, camera, hemi, post}, treeList, get fx() { return fx; }, fellTree, dig: v => { digging = v; }, get sps() { return sps; }, life, wx, cut: cutTrees, setWx: k => { wxForce = k; }, regrow, mowed, picked, spRay, setView: (y, p) => { yaw = y; pitch = p; }, get spH() { return spH; }, spTap, run: sec => { for (let t = 0; t < sec; t += DT) { callStep(DT); step(DT); life.step(DT); night.step(DT); lightCd = Math.max(0, lightCd - DT); storyStep(DT); daySec += DT; wxStep(DT); if ((growT -= DT) <= 0) { growT = 2; regrow(); } } }, digAt: (x, y, z) => { const got = get(x, y, z); setBlock(x, y, z, 0); treasureDug(x, y, z); addItem(BL[got].drop || got, 1); drawBar(); }};   // たしかめ用
   requestAnimationFrame(frame);
 }
 boot().catch(showErr);

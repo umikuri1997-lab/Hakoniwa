@@ -54,6 +54,21 @@ function windify(m, k, key) {
   m.customProgramCacheKey = () => 'wind' + key + k;
   return m;
 }
+// 木の皮：ゲームの3Dの木の皮の絵（proto3d/tex/m_bark.jpg。1枚で 0.8 ブロック）を、場所から3つの向きの面にはる。頂点の色（茶色）に、絵の明暗をかさねる
+const BARKSPAN = 0.8, BARKGAIN = 0.95;
+function barkify(m, tex, avg) {
+  const prev = m.onBeforeCompile, pk = m.customProgramCacheKey;
+  m.onBeforeCompile = (sh, r) => {
+    if (prev) prev.call(m, sh, r);
+    sh.uniforms.uBark = {value: tex};
+    sh.vertexShader = 'varying vec3 vBP;varying vec3 vBN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvBP=position;vBN=normal;');
+    sh.fragmentShader = 'uniform sampler2D uBark;varying vec3 vBP;varying vec3 vBN;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+  {vec3 a=abs(vBN);vec2 uv=a.y>a.x&&a.y>a.z?vBP.xz:(a.x>a.z?vec2(vBP.z,vBP.y):vec2(vBP.x,vBP.y));uv/=${BARKSPAN.toFixed(2)};
+   vec3 t=texture2D(uBark,uv).rgb;diffuseColor.rgb*=mix(vec3(1.),t/${avg.toFixed(3)},${BARKGAIN.toFixed(2)});}`);
+  };
+  m.customProgramCacheKey = () => 'bark' + (pk ? pk.call(m) : '');
+  return m;
+}
 // 板の裏も、表と同じ向きの光にする（裏が黒くならない）
 function noFlip(m) {
   const prev = m.onBeforeCompile, pk = m.customProgramCacheKey;
@@ -96,13 +111,15 @@ export async function makeTrees(ctx) {
   const depthMat = map => new THREE.MeshDepthMaterial({depthPacking: THREE.RGBADepthPacking, map, alphaTest: 0.5, side: THREE.DoubleSide});
 
   // ---- 木・しげみ ----
+  const barkTex = await new THREE.TextureLoader().loadAsync('../proto3d/tex/m_bark.jpg'); barkTex.wrapS = barkTex.wrapT = THREE.RepeatWrapping; barkTex.colorSpace = THREE.SRGBColorSpace; barkTex.anisotropy = 8;
+  const barkAvg = (() => { const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d'); g.drawImage(barkTex.image, 0, 0, 32, 32); const d = g.getImageData(0, 0, 32, 32).data; let r = 0, gg = 0, b = 0; for (let i = 0; i < d.length; i += 4) { r += d[i]; gg += d[i + 1]; b += d[i + 2]; } const n = d.length / 4 * 255; return Math.pow((0.3 * r + 0.59 * gg + 0.11 * b) / n, 2.2) || 0.4; })();
   const kinds = {};
   for (const k in TREEKIND) {
     const K = TREEKIND[k];
     const trunk = geoOf(K.model, K.size, true), leaf = K.card ? puff(geoOf(K.model + '_leaf', K.size, false), 0.75) : null;
     const map = K.card ? await tex(K.card) : null;
     kinds[k] = {
-      trunk, leaf, trunkMat: matcapify(new THREE.MeshLambertMaterial({vertexColors: true, side: THREE.DoubleSide})),
+      trunk, leaf, trunkMat: matcapify(barkify(new THREE.MeshLambertMaterial({vertexColors: true, side: THREE.DoubleSide}), barkTex, barkAvg)),
       leafMat: map && leafMat(map, K.cells > 1 ? 0.0035 : 0.02, k, await nrm(K.card)), depth: map && depthMat(map),
     };
     // ベリーのしげみ：実（青い色の三角）を、べつの形にわける（つんだしげみは、実だけ消す）

@@ -17,7 +17,7 @@ const MIME={'.html':'text/html','.js':'text/javascript','.json':'application/jso
   o.dreamOff=await p.evaluate(()=>!document.getElementById('dream').classList.contains('on'));
   await p.evaluate(()=>CRAFT.story.skip());
   const r=await p.evaluate(()=>{const C=CRAFT,S=C.story,F=C.furn,out={ids:[]};
-    const adv=()=>{for(let i=0;i<30;i++){if(S.on)S.skip();else{C.run(3);if(!S.on&&S.st.ph!=='talk')break}}};
+    const adv=()=>{for(let i=0;i<30;i++){if(S.on)S.skip();else{C.run(3);if(!S.on&&!C.callWait&&S.st.ph!=='talk')break}}};
     const goal=()=>S.goal();
     C.run(3);out.g0=[S.st.ph,goal(),document.getElementById('goal').style.display];
     const cnt=id=>C.inv.reduce((n,s)=>n+(s&&s.id===id?s.n:0),0);
@@ -71,7 +71,7 @@ const MIME={'.html':'text/html','.js':'text/javascript','.json':'application/jso
     near('bench',4);go();out.a9=[goal(),sp.stage];
     // 5c：ヌシのかけら（あしあと3つ・おしゃべり12）→ 霧 → 花畑 → 最後の夜 → ヌシ様
     const st5=S.st;adv();out.f0=goal();
-    for(const q of st5.fp){C.pl.x=q[0]+0.5;C.pl.z=q[2]+0.5;C.pl.y=q[1];C.run(1)}
+    for(const q of st5.fp||[]){C.pl.x=q[0]+0.5;C.pl.z=q[2]+0.5;C.pl.y=q[1];C.run(1)}
     C.run(2);adv();C.run(2);adv();out.f1=[goal(),st5.shards];
     st5.talks=(st5.talks||0)+12;C.run(2);adv();C.run(2);adv();out.f2=[goal(),st5.shards];
     adv();out.f3=goal();C.setDay(Math.floor(C.daySec/1200)*1200+30);C.run(1);

@@ -124,7 +124,11 @@ export function makeFinale(c) {
       const foe = c.night.add('basic', px, y, pz + 2.6); foe.stun = 99; foe.hp = 9999;
       c.fx.sparkle(f.x, f.y + 0.6, f.z, 16, new THREE.Color(0.5, 1, 0.4));
       // フタバがかばう：まわりの草が かれる
-      const dry = []; for (let X2 = Math.floor(f.x) - 4; X2 <= Math.floor(f.x) + 4; X2++) for (let Z2 = Math.floor(f.z) - 4; Z2 <= Math.floor(f.z) + 4; Z2++) { const t = c.topY(X2, Z2); if (c.get(X2, t, Z2) === c.ID.GRASS && Math.hypot(X2 - f.x, Z2 - f.z) <= 4.2 && dry.length < 40) { c.setBlock(X2, t, Z2, c.ID.DRY); dry.push([X2, t, Z2]); } }
+      const dry = [];
+      for (const [cx0, cz0, R] of [[f.x, f.z, 4.2], [f.x, f.z, 8], [c.pl.x, c.pl.z, 8]]) {
+        for (let X2 = Math.floor(cx0) - 9; X2 <= Math.floor(cx0) + 9; X2++) for (let Z2 = Math.floor(cz0) - 9; Z2 <= Math.floor(cz0) + 9; Z2++) { const t = c.topY(X2, Z2); if (c.inW(X2, 0, Z2) && c.get(X2, t, Z2) === c.ID.GRASS && Math.hypot(X2 - cx0, Z2 - cz0) <= R && dry.length < 40) { c.setBlock(X2, t, Z2, c.ID.DRY); dry.push([X2, t, Z2]); } }
+        if (dry.length >= 12) break;
+      }
       st.dry = dry; c.shake(0.4); c.sfx('click', 0.6, 0.5);
       c.talk(KIRI_L2, () => { for (const q of [...c.night.enemies]) c.night.hit(q, 99999, 0); if (fog) { scene.remove(fog); fog = null; } st.kiriSeen = true; st.kiriBusy = false; c.save(); });
     });
