@@ -17,7 +17,7 @@ const MIME={'.html':'text/html','.js':'text/javascript','.json':'application/jso
   o.dreamOff=await p.evaluate(()=>!document.getElementById('dream').classList.contains('on'));
   await p.evaluate(()=>CRAFT.story.skip());
   const r=await p.evaluate(()=>{const C=CRAFT,S=C.story,F=C.furn,out={ids:[]};
-    const adv=()=>{for(let i=0;i<8;i++){if(S.on)S.skip();else C.run(3)}};
+    const adv=()=>{for(let i=0;i<30;i++){if(S.on)S.skip();else{C.run(3);if(!S.on&&S.st.ph!=='talk')break}}};
     const goal=()=>S.goal();
     C.run(3);out.g0=[S.st.ph,goal(),document.getElementById('goal').style.display];
     const cnt=id=>C.inv.reduce((n,s)=>n+(s&&s.id===id?s.n:0),0);
@@ -43,7 +43,22 @@ const MIME={'.html':'text/html','.js':'text/javascript','.json':'application/jso
     // 12 ききょう
     out.seed=cnt(C.MATID.seed_bellf);C.planted.set(ox+10+176*oz,'bellf');C.run(1);out.k1=S.on;C.planted.set(ox+12+176*oz,'bellf');C.run(1);adv();out.g9=goal();
     // 13 土のせいれい
-    C.pw.pt+=100;C.welcome();C.run(1);adv();out.g10=goal();out.end=[S.st.i,S.st.ph,S.GOALS.length];
+    C.pw.pt+=1000;C.welcome();C.run(1);adv();out.g10=goal();
+    // 4b：切り株の調べ・火水風のせいれい・たこ・御神木
+    const sp=S.stump;out.stump=[!!sp,sp.stage];
+    const near=(id,dx)=>{F.add(id,Math.floor(sp.x)+dx,Math.floor(sp.y),Math.floor(sp.z)+2,0)};
+    const go=()=>{C.pl.x=sp.x+2;C.pl.z=sp.z+2.6;C.pl.y=sp.y;C.run(1);out.scene=(out.scene||0)+(S.on?1:0);adv();C.run(2);adv();C.run(2);adv();};
+    for(const o of [...F.list])if(['crate','wbench','bed','loom'].includes(o.id))F.remove(o);
+    out.h0=S.fieldHint(S.GOALS[S.st.i]);go();out.still=goal();   // 家具がないと、場面にならない
+    near('crate',-2);go();out.a1=[goal(),sp.stage];
+    C.welcome();C.run(1);adv();out.a2=goal();
+    near('campfire',2);go();out.a3=[goal(),sp.stage];
+    C.welcome();C.run(1);adv();out.a4=goal();
+    near('jar',3);go();out.a5=[goal(),sp.stage];
+    C.welcome();C.run(1);adv();out.a6=goal();
+    near('swing',-3);go();out.a7=[goal(),sp.stage];
+    out.kite0=[S.GOALS[S.st.i].id,document.getElementById('goalH').textContent];C.addItem(C.MATID.eda,3);C.addItem(C.MATID.shina,3);C.run(1);adv();out.kite1=goal();C.addItem(C.MATID.shina,1);C.run(1);adv();out.a8=goal();out.eda=cnt(C.MATID.eda);
+    near('bench',4);go();out.a9=[goal(),sp.stage];out.end=[S.st.i,S.st.ph,S.GOALS.length];
     C.save();return out});
   console.log(JSON.stringify({...o,...r}));
   assert.deepEqual(o.pro,[true,'？？？','']);assert.deepEqual(o.dream,[true,true]);assert.equal(o.dreamOff,true);
@@ -52,8 +67,12 @@ const MIME={'.html':'text/html','.js':'text/javascript','.json':'application/jso
   assert.equal(r.wb,1);assert.equal(r.g4,'家にベッドを置こう');assert.equal(r.loom,1);assert.deepEqual(r.bedOpen,[false,'家にベッドを置こう']);assert.equal(r.g5,'道をつくろう');
   assert.equal(r.path,5);assert.equal(r.g6,'パワーを10ためよう');assert.equal(r.g7,'柵を4つ置こう');assert.ok(r.tot>=10);assert.equal(r.fence,10);
   assert.equal(r.g8,'ききょうを植えて、土の力をためよう');assert.equal(r.seed,5);assert.equal(r.k1,false);assert.equal(r.g9,'神殿で、土のせいれいをむかえよう');
-  assert.equal(r.g10,'じゆうにあそぼう');assert.deepEqual(r.end,[10,'rest',10]);
+  assert.equal(r.g10,'切り株の下で');assert.deepEqual(r.stump,[true,0]);assert.match(r.h0,/木箱/);assert.equal(r.still,'切り株の下で');
+  assert.deepEqual(r.a1,['火のせいれいをむかえよう',0]);assert.equal(r.a2,'燃やさない火');assert.deepEqual(r.a3,['水のせいれいをむかえよう',1]);assert.equal(r.a4,'根まで届く水');
+  assert.deepEqual(r.a5,['風のせいれいをむかえよう',2]);assert.equal(r.a6,'葉ずれの向こう');assert.deepEqual(r.a7,['空からのながめ',3]);
+  assert.equal(r.kite0[0],'kite');assert.equal(r.kite1,'空からのながめ');assert.equal(r.a8,'この木を、御神木に育てよう');assert.equal(r.eda,0);
+  assert.deepEqual(r.a9,['じゆうにあそぼう',4]);assert.deepEqual(r.end,[19,'rest',19]);assert.ok(r.scene>=5);
   // セーブ：もう一度ひらいても、はじまりを やりなおさない
-  await open();const a=await p.evaluate(()=>[CRAFT.story.on,CRAFT.story.st.i,CRAFT.story.goal()]);assert.deepEqual(a,[false,10,'じゆうにあそぼう']);
-  assert.deepEqual(errs,[]);await b.close();console.log('hkcraft story: prologue, dream, intro, 10 goals, gives, save');
+  await open();const a=await p.evaluate(()=>[CRAFT.story.on,CRAFT.story.st.i,CRAFT.story.goal()]);assert.deepEqual(a,[false,19,'じゆうにあそぼう']);
+  assert.deepEqual(errs,[]);await b.close();console.log('hkcraft story: prologue, dream, intro, 19 goals, gives, save');
 })().catch(e=>{console.error(e);process.exit(1)});
