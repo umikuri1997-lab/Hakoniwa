@@ -1,6 +1,11 @@
 // はこにわクラフト：ブロックをほる・置く・歩く。
 // ふつうのボクセルの作り：区画（16×16）ごとに、見える面だけをメッシュにする・角の暗さ（AO）・DDA でねらうブロック・体の箱で当たり。
 import * as THREE from 'three';
+import {Spirits} from '../js/3d/spirits.js';
+import {U} from '../js/3d/mats.js';
+import {ELS} from '../js/3d/look.js';
+import {TEX} from '../js/3d/files.js';
+import {POSE} from '../js/3d/pose-data.js';
 
 const W = 96, H = 48, CH = 16;          // 世界のはば・高さ・区画のはば（ブロック）
 const SEA = 13;                          // 水面の高さ
@@ -259,6 +264,8 @@ function applyDay(under) {
   const S = lerpRow(DAYC, h, 'sun'), A = lerpRow(DAYC, h, 'amb'), K = lerpRow(DAYC, h, 'sky'), el = lerpRow(DAYC, h, 'el')[0];
   sun.color.setRGB(S[0] / 255, S[1] / 255, S[2] / 255, THREE.SRGBColorSpace);
   hemi.color.setRGB(A[0] / 255, A[1] / 255, A[2] / 255, THREE.SRGBColorSpace);
+  U.sunC.value.set(S[0] / 255, S[1] / 255, S[2] / 255);
+  U.ambC.value.set(A[0] / 255, A[1] / 255, A[2] / 255);
   // 日は東（+x）から西へ。夜は月が同じ道を通る
   const day = h >= 6 && h < 18, a = ((day ? h - 6 : (h + 6) % 24) / 12) * Math.PI;
   const e = el * Math.PI / 180;
@@ -401,18 +408,21 @@ scene.add(hl);
 // ---- 自分 ----
 const pl = {x: W / 2, y: 30, z: W / 2, vx: 0, vy: 0, vz: 0, ground: false};
 let yaw = 0, pitch = 0;
-function spawn() {
-  // まん中から外へ、草の上（木と水の上でない所）をさがす
-  const top = (x, z) => { let y = H - 1; while (y > 0 && !solid(get(x, y, z))) y--; return y; };
-  let x = W >> 1, z = W >> 1;
-  search: for (let r = 0; r < W / 2; r++) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
-    const X = (W >> 1) + dx, Z = (W >> 1) + dz;
-    if (get(X, top(X, Z), Z) === GRASS) { x = X; z = Z; break search; }
+const topY = (x, z) => { let y = H - 1; while (y > 0 && !solid(get(x, y, z))) y--; return y; };
+// (cx,cz) から外へ、草の上（木と水の上でない所）をさがす
+function findGrass(cx, cz, skip) {
+  for (let r = 0; r < W / 2; r++) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
+    const X = cx + dx, Z = cz + dz;
+    if (inW(X, 0, Z) && get(X, topY(X, Z), Z) === GRASS && !(skip && skip.has(X + ',' + Z))) return {x: X, z: Z};
   }
-  pl.x = x + 0.5; pl.z = z + 0.5; pl.y = top(x, z) + 1; pl.vx = pl.vy = pl.vz = 0;
+  return {x: cx, z: cz};
 }
-function hitsAt(x, y, z) {
-  const x0 = Math.floor(x - PW), x1 = Math.floor(x + PW), y0 = Math.floor(y), y1 = Math.floor(y + PH - 0.001), z0 = Math.floor(z - PW), z1 = Math.floor(z + PW);
+function spawn() {
+  const {x, z} = findGrass(W >> 1, W >> 1);
+  pl.x = x + 0.5; pl.z = z + 0.5; pl.y = topY(x, z) + 1; pl.vx = pl.vy = pl.vz = 0;
+}
+function hitsAt(x, y, z, r = PW, h = PH) {
+  const x0 = Math.floor(x - r), x1 = Math.floor(x + r), y0 = Math.floor(y), y1 = Math.floor(y + h - 0.001), z0 = Math.floor(z - r), z1 = Math.floor(z + r);
   for (let Y = y0; Y <= y1; Y++) for (let Z = z0; Z <= z1; Z++) for (let X = x0; X <= x1; X++) {
     if (X < 0 || Z < 0 || X >= W || Z >= W) return true;
     if (solid(get(X, Y, Z))) return true;
@@ -490,7 +500,132 @@ function ray() {
   return null;
 }
 
+// ---- せいれい ----
+// 形・骨の動き・色は、はこにわぐらしの 3D のせいれい（js/3d/spirits.js）をそのまま使う。1ブロック＝ゲームの1マス
+const SP_R = 0.3;                        // 体の半はば（ブロック）
+const SP_WALK = 1.5;                     // 歩く速さ（ブロック/秒）
+const SP_HOME = 10;                      // はじめの場所から、歩きまわるはんい（ブロック）
+const SP_STEPV = 8.4;                    // 1ブロックの段をのぼるときに、とぶ速さ
+const SP_HOPV = 5.5;                     // タップしたときの、ぴょん
+const SP_FALL = 3;                       // これより深い所へは、おりない（ブロック）
+const SP_WALKFPS = 6;                    // 歩く動きのコマ（1秒に。ゲームと同じ）
+let spirits = null, spH = 1, home = {x: W / 2, z: W / 2};
+const sps = [];
+function spirit3dHeight() {
+  // 休みの形の高さ（いちばん高い属性）
+  let h = 0;
+  for (const el of ELS) { const g = spirits.M[el].body; g.computeBoundingBox(); h = Math.max(h, g.boundingBox.max.y); }
+  return h;
+}
+function spInit() {
+  const c = home = findGrass(W >> 1, W >> 1);   // はじめの場所
+  sps.length = 0;
+  const used = new Set([c.x + ',' + c.z]);   // ひとりずつ、べつのマスに
+  ELS.forEach((el, i) => {
+    const a = i / ELS.length * Math.PI * 2;
+    const p = findGrass(Math.round(c.x + Math.cos(a) * 3), Math.round(c.z + Math.sin(a) * 3), used);
+    used.add(p.x + ',' + p.z);
+    sps.push({el, x: p.x + 0.5, y: topY(p.x, p.z) + 1, z: p.z + 0.5, vy: 0, ground: false, yaw: Math.random() * 6.28, tgt: null, wait: Math.random() * 2, ph: 0, walk: false});
+  });
+}
+function spPick(s) {
+  // はんいの中の、歩いて行ける高さの、水でない所
+  for (let k = 0; k < 8; k++) {
+    const x = Math.floor(home.x + (Math.random() * 2 - 1) * SP_HOME), z = Math.floor(home.z + (Math.random() * 2 - 1) * SP_HOME);
+    if (!inW(x, 0, z)) continue;
+    const y = topY(x, z);
+    if (get(x, y, z) === WATER || Math.abs(y + 1 - s.y) > 4) continue;
+    return {x: x + 0.5, z: z + 0.5};
+  }
+  return null;
+}
+function spStep(s, dt) {
+  let vx = 0, vz = 0;
+  if (s.wait > 0) s.wait -= dt;
+  else if (!s.tgt) { s.tgt = spPick(s); if (!s.tgt) s.wait = 1; }
+  if (s.tgt && s.wait <= 0) {
+    const dx = s.tgt.x - s.x, dz = s.tgt.z - s.z, d = Math.hypot(dx, dz);
+    if (d < 0.25) { s.tgt = null; s.wait = 1 + Math.random() * 4; }
+    else { vx = dx / d * SP_WALK; vz = dz / d * SP_WALK; s.yaw = Math.atan2(dx, dz); }
+  }
+  if ((vx || vz) && s.ground) {
+    // 前のマス：1ブロックの段はとんでのぼる。高いかべ・水・深い所は、やめて、べつの所へ
+    const fx = Math.floor(s.x + vx / SP_WALK * (SP_R + 0.2)), fz = Math.floor(s.z + vz / SP_WALK * (SP_R + 0.2)), fy = Math.floor(s.y + 0.01);
+    let stop = false;
+    if (fx !== Math.floor(s.x) || fz !== Math.floor(s.z)) {
+      if (solid(get(fx, fy, fz))) {
+        if (!hitsAt(fx + 0.5, fy + 1, fz + 0.5, SP_R, spH) && !hitsAt(s.x, fy + 1, s.z, SP_R, spH)) s.vy = SP_STEPV;
+        else stop = true;
+      } else {
+        let d = 0;
+        while (d <= SP_FALL && !solid(get(fx, fy - 1 - d, fz)) && get(fx, fy - d, fz) !== WATER) d++;
+        if (d > SP_FALL || get(fx, fy - d, fz) === WATER) stop = true;
+      }
+    }
+    if (stop) { vx = vz = 0; s.tgt = null; s.wait = 0.5 + Math.random(); }
+  }
+  const wet = get(Math.floor(s.x), Math.floor(s.y + 0.3), Math.floor(s.z)) === WATER;
+  if (wet) { s.vy = Math.min(s.vy + 30 * dt, 2); s.tgt = {x: home.x + 0.5, z: home.z + 0.5}; s.wait = 0; }
+  else s.vy = Math.max(s.vy - GRAV * dt, -40);
+  const ox = s.x, oz = s.z;
+  let nx = s.x + vx * dt;
+  if (hitsAt(nx, s.y, s.z, SP_R, spH)) nx = s.x;
+  s.x = nx;
+  let nz = s.z + vz * dt;
+  if (hitsAt(s.x, s.y, nz, SP_R, spH)) nz = s.z;
+  s.z = nz;
+  let ny = s.y + s.vy * dt;
+  s.ground = false;
+  if (hitsAt(s.x, ny, s.z, SP_R, spH)) {
+    if (s.vy < 0) { ny = Math.floor(ny) + 1; s.ground = true; if (hitsAt(s.x, ny, s.z, SP_R, spH)) ny = s.y; }
+    else ny = s.y;
+    s.vy = 0;
+  }
+  s.y = ny;
+  // 体の中にブロックが来たら（下の段をほった・おしこまれた）、上へ出す
+  for (let k = 0; k < 4 && hitsAt(s.x, s.y, s.z, SP_R, spH); k++) s.y = Math.floor(s.y) + 1;
+  if (s.y < -10) { const p = findGrass(home.x, home.z); s.x = p.x + 0.5; s.z = p.z + 0.5; s.y = topY(p.x, p.z) + 1; s.vy = 0; }
+  const walk = Math.hypot(s.x - ox, s.z - oz) > SP_WALK * dt * 0.3;
+  if (walk !== s.walk) { s.walk = walk; s.ph = 0; }
+  s.ph += walk ? dt * SP_WALKFPS / POSE.mo.walk[1] : dt / 2;
+}
+// タップしたせいれいは、こちらを向いて、ぴょん
+function spHop(s) {
+  s.yaw = Math.atan2(pl.x - s.x, pl.z - s.z);
+  s.tgt = null; s.wait = 1.5;
+  if (s.ground) s.vy = SP_HOPV;
+}
+// ねらいの先のせいれい（ブロックより手前のときだけ）
+function rayBox(o, d, x0, y0, z0, x1, y1, z1) {
+  let tn = -Infinity, tf = Infinity;
+  for (const [oo, dd, a, b] of [[o.x, d.x, x0, x1], [o.y, d.y, y0, y1], [o.z, d.z, z0, z1]]) {
+    if (Math.abs(dd) < 1e-9) { if (oo < a || oo > b) return Infinity; continue; }
+    let t1 = (a - oo) / dd, t2 = (b - oo) / dd;
+    if (t1 > t2) [t1, t2] = [t2, t1];
+    tn = Math.max(tn, t1); tf = Math.min(tf, t2);
+  }
+  return tn <= tf && tf > 0 ? Math.max(tn, 0) : Infinity;
+}
+function spRay(blk) {
+  const d = new THREE.Vector3(0, 0, -1).applyEuler(camera.rotation), o = camera.position;
+  let lim = blk ? rayBox(o, d, blk.x, blk.y, blk.z, blk.x + 1, blk.y + 1, blk.z + 1) : REACH, best = null;
+  for (const s of sps) {
+    const t = rayBox(o, d, s.x - SP_R, s.y, s.z - SP_R, s.x + SP_R, s.y + spH, s.z + SP_R);
+    if (t <= REACH && t < lim) { lim = t; best = s; }
+  }
+  return best;
+}
+function spDraw() {
+  if (!spirits) return;
+  spirits.set(sps.map(s => {
+    let gy = Math.floor(s.y + 0.01);
+    while (gy > 0 && !solid(get(Math.floor(s.x), gy - 1, Math.floor(s.z)))) gy--;
+    return {el: s.el, x: s.x, y: s.y, z: s.z, gy, yaw: s.yaw, mo: s.walk ? 'walk' : 'stand', ph: s.ph};
+  }));
+}
+
 // ---- ほる・置く ----
+let spAim = null;
 let aim = null, digging = false, digT = 0, digKey = '', digHit = -1;
 const prog = $('prog'), progBar = prog.firstChild;
 function place() {
@@ -505,6 +640,7 @@ function place() {
   if (solid(id)) {
     // 自分の体に重なる所には置かない
     if (x + 1 > pl.x - PW && x < pl.x + PW && z + 1 > pl.z - PW && z < pl.z + PW && y + 1 > pl.y && y < pl.y + PH) return;
+    if (sps.some(s => x + 1 > s.x - SP_R && x < s.x + SP_R && z + 1 > s.z - SP_R && z < s.z + SP_R && y + 1 > s.y && y < s.y + spH)) return;
   }
   setBlock(x, y, z, id);
   sndPut(BMAT[id]);
@@ -693,6 +829,7 @@ cv.addEventListener('contextmenu', e => e.preventDefault());
 cv.addEventListener('mousedown', e => {
   if (touchUI || paused) return;
   if (!document.pointerLockElement) { cv.requestPointerLock?.(); return; }
+  if (spAim && (e.button === 0 || e.button === 2)) { spHop(spAim); return; }
   if (e.button === 0) digging = true;
   if (e.button === 2) place();
 });
@@ -754,7 +891,7 @@ function touchEnd(e) {
     if (o) {
       clearTimeout(o.timer);
       if (o.dig) digging = [...lookT.values()].some(p => p !== o && p.dig);
-      else if (!o.moved && e.type === 'touchend') { aim = ray(); place(); }
+      else if (!o.moved && e.type === 'touchend') { aim = ray(); const s = spRay(aim); if (s) spHop(s); else place(); }
       lookT.delete(t.identifier);
     }
   }
@@ -783,11 +920,13 @@ function frame(now) {
   let el = Math.min(0.1, (now - last) / 1000); last = now;
   if (!paused) {
     acc += el;
-    while (acc >= DT) { step(DT); acc -= DT; }
+    while (acc >= DT) { step(DT); for (const s of sps) spStep(s, DT); acc -= DT; }
   }
   camera.position.set(pl.x, pl.y + EYE, pl.z);
   camera.rotation.set(pitch, yaw, 0);
   aim = paused ? null : ray();
+  spAim = paused ? null : spRay(aim);
+  if (spAim) aim = null;
   if (!paused) digStep(el);
   if (aim) { hl.visible = true; hl.position.set(aim.x + 0.5, aim.y + 0.5, aim.z + 0.5); } else hl.visible = false;
   // 水の中は青く
@@ -800,6 +939,12 @@ function frame(now) {
   clockEl.textContent = Math.floor(h) + ':' + String(Math.floor(h % 1 * 60)).padStart(2, '0');
   scene.fog.near = under ? 1 : 40; scene.fog.far = under ? 14 : 90;
   if (saveT) { saveT += el; if (saveT > 2) save(); }
+  // せいれいの色：ゲームと同じ光の数字（日なた・かげ・日の向き）
+  camera.updateMatrixWorld();
+  U.time.value = now / 1000;
+  U.sunV.value.copy(sun.position).normalize().transformDirection(camera.matrixWorldInverse);
+  U.viewInv.value.setFromMatrix4(camera.matrixWorld);
+  spDraw();
   renderer.render(scene, camera);
 }
 
@@ -812,9 +957,17 @@ async function boot() {
   if (d && d.p) { [pl.x, pl.y, pl.z, yaw, pitch] = d.p; if (hitsAt(pl.x, pl.y, pl.z)) spawn(); } else spawn();
   if (d && Array.isArray(d.inv) && d.inv.length === SLOTS) inv = d.inv;
   if (d && d.daySec >= 0) daySec = d.daySec;
+  // せいれい：ゲームの形・動きのファイルと布の絵を読む
+  const cloth = await new THREE.TextureLoader().loadAsync('../' + TEX.cloth);
+  cloth.wrapS = cloth.wrapT = THREE.RepeatWrapping; cloth.colorSpace = THREE.NoColorSpace;
+  U.mat.value = [cloth]; U.cloud.value = 0;
+  spirits = new Spirits(scene);
+  await spirits.load(cloth, '../');
+  spH = spirit3dHeight();
+  spInit();
   resize();
   drawBar();
-  window.CRAFT = {get snd() { return Object.fromEntries(Object.entries(SBUF).map(([k, v]) => [k, v.filter(Boolean).length])); }, hourAt, setDay: v => { daySec = v; }, get, setBlock, pl, ray, chunks, world, look, get inv() { return inv; }, addItem, craft, RECIPES, digAt: (x, y, z) => { const got = get(x, y, z); setBlock(x, y, z, 0); addItem(BL[got].drop || got, 1); drawBar(); }};   // たしかめ用
+  window.CRAFT = {get snd() { return Object.fromEntries(Object.entries(SBUF).map(([k, v]) => [k, v.filter(Boolean).length])); }, hourAt, setDay: v => { daySec = v; }, get, setBlock, pl, ray, chunks, world, look, get inv() { return inv; }, addItem, craft, RECIPES, sps, spRay, setView: (y, p) => { yaw = y; pitch = p; }, get spH() { return spH; }, spHop, digAt: (x, y, z) => { const got = get(x, y, z); setBlock(x, y, z, 0); addItem(BL[got].drop || got, 1); drawBar(); }};   // たしかめ用
   requestAnimationFrame(frame);
 }
 boot().catch(showErr);
