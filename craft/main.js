@@ -12,7 +12,7 @@ import {makeStump, loadStump} from './stump.js';
 import {makeNight, LIGHT} from './night.js';
 import {makeFinale} from './finale.js';
 import {GOALS, PROLOGUE, DREAM, INTRO, REST, GOD, E08, plain} from './story.js';
-import {makeFurn, FURN, LOOM, ORDERMAX, FURNCAT} from './furn.js';
+import {makeFurn, FURN, SNDOF, LOOM, ORDERMAX, FURNCAT} from './furn.js';
 import {Spirits} from '../js/3d/spirits.js';
 import {U} from '../js/3d/mats.js';
 import {ELS} from '../js/3d/look.js';
@@ -959,8 +959,20 @@ function ghostUpdate() {
 let spAim = null;
 let aim = null, digging = false, digT = 0, digKey = '', digHit = -1;
 const prog = $('prog'), progBar = prog.firstChild;
+// 家具の材質の音と、さわったときのぷるん（つぶれてもどる）。もとからある音の高さを変えた物で、聞いていない
+const sndFurn = (id, v = 1) => { const s = SNDOF[FURN[id].snd]; if (s) playU(s[0], s[1] * v, s[2] * (0.94 + Math.random() * 0.12)); };
+const wobs = [];
+function wobble(o, a = 1) { o.g.scale.set(1 + 0.1 * a, 1 - 0.14 * a, 1 + 0.1 * a); if (!wobs.some(w => w.o === o)) wobs.push({o, a, t: 0}); else wobs.find(w => w.o === o).t = 0; }
+function wobStep(dt) {
+  for (let i = wobs.length - 1; i >= 0; i--) {
+    const w = wobs[i]; w.t += dt; const k = Math.exp(-w.t * 7) * Math.cos(w.t * 22);
+    w.o.g.scale.set(1 + 0.1 * w.a * k, 1 - 0.14 * w.a * k, 1 + 0.1 * w.a * k);
+    if (w.t > 0.7) { w.o.g.scale.set(1, 1, 1); wobs.splice(i, 1); }
+  }
+}
 function place() {
   if (!aim) return;
+  if (aim.furn && FURN[aim.furn.id].snd && !inv[sel]) { sndFurn(aim.furn.id); wobble(aim.furn); buzz(6); if (FURN[aim.furn.id].light) playU('click', 0.2, 1.6); return; }   // 手があいているとき、さわると鳴る
   if (aim.furn && FURN[aim.furn.id].ui) { openFurn(aim.furn); return; }   // 作業台・箱など：画面をひらく
   if (aim.weed) return;
   if (toggleShape(aim.x, aim.y, aim.z)) return;   // ドア・柵のドアは、さわるとひらく・しまる
@@ -1096,7 +1108,7 @@ function putFurn(fid, x, y, z, it) {
   const ok = tries.map(([dx, dz]) => [x + dx, z + dz]).find(([X, Z]) => furn.canPut(fid, X, y, Z, r) && !furn.cellsOf(fid, X, y, Z, r).some(([a1, b1, c1]) => !FURN[fid].flat && hitsBody(a1, b1, c1)));
   if (!ok) { toast('ここには置けません'); return; }
   const o = furn.add(fid, ok[0], y, ok[1], r);
-  playU('furniturePlace', 0.8, 1); playU('dust', 0.25, 1.3); fx.dust(o.x + 0.5, y, o.z + 0.5, 6, 0.8); fx.hand.place(); buzz(8);
+  playU('furniturePlace', FURN[fid].snd ? 0.35 : 0.8, 1); playU('dust', 0.25, 1.3); if (FURN[fid].snd) { sndFurn(fid, 1.2); wobble(o, 1.4); } fx.dust(o.x + 0.5, y, o.z + 0.5, 6, 0.8); fx.hand.place(); buzz(8);
   if (--it.n <= 0) inv[sel] = null;
   renderer.shadowMap.needsUpdate = true; saveT = saveT || 1;
   drawBar();
@@ -1180,7 +1192,7 @@ function digThing(dt) {
   if (f && FURN[f.id].fixed) { if (digHit < 0) { digHit = 0; toast(FURN[f.id].n + 'は、しまえません'); } return; }
   digT += dt;
   const hit = Math.floor(digT * 1000 / HITMS);
-  if (hit > digHit) { digHit = hit; fx.hand.swing(); playU(f ? 'twood' : 'tgrass', 0.6, 0.95); }
+  if (hit > digHit) { digHit = hit; fx.hand.swing(); if (f && FURN[f.id].snd) sndFurn(f.id, 0.9); else playU(f ? 'twood' : 'tgrass', 0.6, 0.95); }
   prog.style.display = 'block'; progBar.style.width = Math.min(100, digT / need * 100) + '%';
   if (digT < need) return;
   if (f) {
@@ -1188,7 +1200,7 @@ function digThing(dt) {
     furn.remove(f);
     if (addItem(FURNID[f.id], 1)) furn.stPut(FURNID[f.id], 1);
     if (f.box) for (const it in f.box) { const l = addItem(+it, f.box[it]); if (l) furn.stPut(+it, l); }
-    feedAdd(FURNID[f.id], 1); sndBreak('twood'); fx.dust(f.x + 0.5, f.y, f.z + 0.5, 8, 1);
+    feedAdd(FURNID[f.id], 1); if (FURN[f.id].snd) { sndFurn(f.id, 1.3); playU('pick', 0.4, 1); } else sndBreak('twood'); fx.dust(f.x + 0.5, f.y, f.z + 0.5, 8, 1);
     renderer.shadowMap.needsUpdate = true;
   } else {
     const m = MATID[WEEDMAT[aim.weed.k]];
@@ -2095,7 +2107,7 @@ function frame(now) {
     if (ck !== clockKind) { clockKind = ck; clockBody.innerHTML = CLOCK_IC[day ? 'day' : 'night']; clockWx.innerHTML = wk === 'sun' ? '' : CLOCK_IC[wk]; clockWx.style.display = wk === 'sun' ? 'none' : ''; }
   }
   if (saveT) { saveT += el; if (saveT > 2) save(); }
-  ptrUpdate(); floatStep(el);
+  ptrUpdate(); floatStep(el); wobStep(el);
   // 画角・画面の白：光を落としたとき
   if (fovPunch > 0 || camera.userData.f0 == null) { if (camera.userData.f0 == null) camera.userData.f0 = camera.fov; fovPunch = Math.max(0, fovPunch - el * 4); camera.fov = camera.userData.f0 + fovPunch * fovPunch * 7; camera.updateProjectionMatrix(); }
   if (flashT > 0) { flashT = Math.max(0, flashT - el * 3.2); $('flash').style.opacity = (flashT * 0.4).toFixed(2); }

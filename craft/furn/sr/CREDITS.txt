@@ -1,0 +1,9 @@
+このフォルダの 3D の形（*.glb）は、NVIDIA SimReady Assets（https://huggingface.co/datasets/nvidia/simready-assets）の
+次の物を、tools/craft/simready_get.py と make_simready.py で、小さくして作りなおしたものです。
+ライセンス：CC-BY-4.0（https://creativecommons.org/licenses/by/4.0/）／作者：NVIDIA
+  tsubo.glb      cookware_pot_clay_a01
+  tokkuri.glb    container_bottle_clay_a01
+  bin.glb        container_jar_glass_gold_a01
+  rosoku.glb     decor_candle_a01
+  ryouribon.glb  decor_book_cooking_a01
+変えたところ：三角形の数をへらした・色の絵を 256px にちぢめた・向きと大きさをそろえた。
