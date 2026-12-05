@@ -5,86 +5,144 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>はこにわクラフト</title>
 <!-- ブロックをほる・置く・歩くゲーム（はこにわぐらしとはべつのページ）。three.js 0.170.0（../proto3d/vendor/。MIT）。面の絵は tools/craft/make_tex.py -->
+<link rel="stylesheet" href="./ui.css">
 <style>
-:root{--panel:rgba(253,248,239,.92);--ink:#4a3a35;--btn:#f4e6cf;--on:#e8b07a}
-html,body{margin:0;height:100%;overflow:hidden;background:#9ccbe8;color:var(--ink);font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-*{border-radius:0}
+/* 見た目はゲームと同じ決まり（.claude/rules/ui.md）：ドットの字・角が段々のわく・色は tools/ui/colors.md。1ドット＝2px。わくの絵は ui.css（tools/craft/make_ui.py） */
+@font-face{font-family:'PixelMplus10';src:url(../assets/f/b393d8f070.woff2) format('woff2');font-display:block}
+:root{--ink:#4a3826;--muted:#86715a;--s:40px}
+@media (max-width:479px){:root{--s:36px}}
+html,body{margin:0;height:100%;overflow:hidden;background:#9ccbe8;color:var(--ink);font-family:'PixelMplus10',monospace;font-size:15px;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+*{border-radius:0;box-sizing:border-box}
 canvas#cv{display:block;width:100vw;height:100vh}
-#clock{position:fixed;left:50%;transform:translateX(-50%);top:calc(8px + env(safe-area-inset-top));background:var(--panel);padding:4px 10px;font-size:15px;font-variant-numeric:tabular-nums;pointer-events:none}
-#cross{position:fixed;left:50%;top:50%;width:22px;height:22px;margin:-11px 0 0 -11px;pointer-events:none}
-#cross:before,#cross:after{content:"";position:absolute;background:#fff;mix-blend-mode:difference}
-#cross:before{left:10px;top:2px;width:2px;height:18px}
-#cross:after{top:10px;left:2px;height:2px;width:18px}
-#prog{position:fixed;left:50%;top:50%;width:40px;height:6px;margin:16px 0 0 -20px;background:rgba(74,58,53,.4);display:none;pointer-events:none}
-#prog i{display:block;height:100%;background:#fff;width:0}
-#hud{position:fixed;left:8px;top:calc(8px + env(safe-area-inset-top));background:var(--panel);padding:6px 9px;font-size:15px;line-height:1.5;max-width:calc(100vw - 120px);box-shadow:0 2px 8px rgba(74,58,53,.15);pointer-events:none}
-#hud b{font-size:20px}
-#bar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(8px + env(safe-area-inset-bottom));display:flex;gap:3px;background:var(--panel);padding:4px;box-shadow:0 2px 8px rgba(74,58,53,.15)}
-.slot{width:38px;height:38px;border:2px solid transparent;background:var(--btn);padding:1px;box-sizing:content-box;display:flex;align-items:center;justify-content:center}
-.slot.on{border-color:var(--on);background:#fff}
-.slot canvas{width:36px;height:36px;image-rendering:pixelated}
+/* わく */
+.pn{border-style:solid;border-color:transparent;border-width:8px 8px 12px;border-image:var(--f-panel) 4 4 6 fill/8px 8px 12px stretch}
+button{font:inherit;font-size:15px;line-height:1;color:var(--ink);background:none;white-space:nowrap;padding:3px 6px 1px;min-height:40px;border-style:solid;border-color:transparent;border-width:8px 6px 10px;border-image:var(--f-btn) 4 3 5 fill/8px 6px 10px stretch}
+button:active,button.down{border-image-source:var(--f-btn-down);transform:translateY(4px)}
+button.pri{color:#fffaf0;text-shadow:0 2px 0 #5a3a1e;border-image-source:var(--f-pri)}
+button.pri:active{border-image-source:var(--f-pri-down)}
+button.lackb{opacity:.45}
+/* まん中のねらい・ほるバー */
+#cross{position:fixed;left:50%;top:50%;width:18px;height:18px;margin:-9px 0 0 -9px;pointer-events:none}
+#cross:before,#cross:after{content:"";position:absolute;background:#fffaf0;box-shadow:0 0 0 1px rgba(40,30,15,.55)}
+#cross:before{left:8px;top:0;width:2px;height:18px}
+#cross:after{top:8px;left:0;height:2px;width:18px}
+#prog{position:fixed;left:50%;top:50%;width:48px;height:10px;margin:20px 0 0 -24px;background:rgba(40,30,15,.6);border:2px solid #5a3a1e;display:none;pointer-events:none}
+#prog i{display:block;height:100%;background:#fffaf0;width:0}
+/* 上：時計・ボタン */
+#clock{position:fixed;left:8px;top:calc(8px + env(safe-area-inset-top));display:flex;align-items:center;gap:6px;padding:0 4px;line-height:20px;font-size:20px;pointer-events:none}
+#clock svg{width:20px;height:20px;fill:var(--muted)}
 #menu{position:fixed;right:8px;top:calc(8px + env(safe-area-inset-top));display:flex;gap:6px}
-button{font:inherit;font-size:15px;border:0;background:var(--btn);color:var(--ink);padding:7px 10px;box-shadow:0 2px 6px rgba(74,58,53,.15)}
-button:active{background:var(--on);color:#fff}
-#jump{position:fixed;right:18px;bottom:calc(70px + env(safe-area-inset-bottom));width:64px;height:64px;display:none;font-size:15px;opacity:.85}
-#stick{position:fixed;width:96px;height:96px;margin:-48px 0 0 -48px;border:2px solid rgba(255,255,255,.7);background:rgba(74,58,53,.15);display:none;pointer-events:none}
-#stick i{position:absolute;left:30px;top:30px;width:36px;height:36px;background:rgba(255,255,255,.8)}
-.sheet{position:fixed;inset:0;background:rgba(74,58,53,.35);display:none;align-items:center;justify-content:center}
-.sheet>div{background:var(--panel);padding:14px;max-width:min(92vw,520px);max-height:84vh;overflow:auto;box-shadow:0 4px 16px rgba(74,58,53,.3)}
-.sheet h2{margin:0 0 8px;font-size:20px}
-.sheet p{margin:6px 0;font-size:15px;line-height:1.6}
-#grid{display:grid;grid-template-columns:repeat(9,32px);gap:2px;margin:8px 0;justify-content:center}
-#grid .slot{width:26px;height:26px}
-#grid .slot canvas{width:26px;height:26px}
-#grid .slot.hb{background:#ead6b0}
-#grid .slot:nth-child(9){margin-bottom:6px}
-.slot{position:relative}
-@keyframes pop{0%{transform:translateY(0)}40%{transform:translateY(-9px)}100%{transform:translateY(0)}}
-#bar .slot.pop{animation:pop .22s steps(6)}
-.slot .cnt{position:absolute;right:1px;bottom:0;font-size:15px;line-height:1;color:#fff;text-shadow:0 1px 0 #4a3a35}
-#pickName{font-weight:bold}
-#recipes .rc{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid rgba(74,58,53,.15);font-size:15px}
-#recipes .rc>div{flex:1}
+/* 下：バーと、えらんだ物の名前 */
+#bar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(8px + env(safe-area-inset-bottom));display:flex;padding:0;border-width:6px 6px 10px;border-image-width:8px 8px 12px}
+#name{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--s) + 30px + env(safe-area-inset-bottom));padding:0 6px;line-height:20px;white-space:nowrap;pointer-events:none;display:none}
+#name.show{display:block;animation:rise .1s steps(2)}
+.slot{position:relative;width:var(--s);height:var(--s);display:flex;align-items:center;justify-content:center;border:2px solid transparent;border-image:var(--f-slot) 1 fill/2px stretch}
+.slot canvas{width:calc(var(--s) - 4px);height:calc(var(--s) - 4px);image-rendering:pixelated}
+.slot.on{z-index:1;outline:2px solid #5a3a1e;box-shadow:inset 0 0 0 2px #fffaf0;background:#fde9b4;border-image:none;border-color:#fffaf0}
+#bar .slot.on{transform:translateY(-4px)}
+.slot .cnt{position:absolute;right:2px;bottom:0;font-size:15px;line-height:1;color:#fffaf0;text-shadow:0 2px 0 #4a3826;pointer-events:none}
+@keyframes pop{0%{transform:translateY(0)}40%{transform:translateY(-10px)}100%{transform:translateY(0)}}
+#bar .slot.pop{animation:pop .2s steps(5)}
+/* ひろった物：左下に出て消える */
+#feed{position:fixed;left:8px;bottom:calc(var(--s) + 34px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:4px;align-items:flex-start;pointer-events:none}
+#feed div{display:flex;align-items:center;gap:4px;padding:0 6px 0 0;line-height:20px;border-width:4px 6px 8px;border-image-width:8px 8px 12px;animation:rise .1s steps(2)}
+#feed canvas{width:18px;height:18px;image-rendering:pixelated}
+@keyframes rise{0%{margin-bottom:-6px;opacity:0}100%{margin-bottom:0;opacity:1}}
+/* スマホ：ジャンプ・スティック */
+#jump{position:fixed;right:16px;bottom:calc(var(--s) + 44px + env(safe-area-inset-bottom));width:64px;height:64px;min-height:0;padding:0;display:none;border:0;border-image:none;background:var(--i-ring) center/100% 100% no-repeat;image-rendering:pixelated}
+#jump.down{background-image:var(--i-ring-down);transform:translateY(4px)}
+#stick{position:fixed;width:96px;height:96px;margin:-48px 0 0 -48px;background:var(--i-pad) center/100% 100% no-repeat;image-rendering:pixelated;display:none;pointer-events:none}
+#stick i{position:absolute;left:30px;top:30px;width:36px;height:36px;background:var(--i-knob) center/100% 100% no-repeat;image-rendering:pixelated}
+/* ひらく画面 */
+.sheet{position:fixed;z-index:5;inset:0;background:rgba(40,30,15,.35);display:none;align-items:center;justify-content:center}
+.sheet>div{width:max-content;max-width:calc(100vw - 8px);max-height:calc(100vh - 16px);overflow:auto;padding:4px;animation:nyu .12s steps(4)}
+@keyframes nyu{0%{transform:translateY(16px)}100%{transform:translateY(0)}}
+.sheet .hd{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:0 0 8px}
+.sheet h2{margin:0;font-size:20px;font-weight:normal;line-height:1}
+.sheet h3{margin:14px 0 6px;font-size:15px;font-weight:normal;color:var(--muted);line-height:1}
+.sheet p{margin:8px 0;line-height:1.6}
+#bag>div{display:flex;flex-direction:column}
+#bag .cols{display:flex;gap:16px;align-items:flex-start}
+#bag .col{min-width:0}
+#bag .col h3:first-child{margin-top:0}
+@media (max-width:759px){#bag .cols{flex-direction:column;gap:0;align-items:stretch}#bag .col+.col h3:first-child{margin-top:14px}}
+#grid{display:grid;grid-template-columns:repeat(9,var(--s));width:max-content}
+#grid .slot.hb:nth-last-child(9){margin-top:0}
+#grid .gap{grid-column:1/-1;height:8px}
+#pickName{min-height:20px;line-height:20px;margin:6px 0 0}
+#recipes{min-width:min(300px,calc(100vw - 40px));display:flex;flex-direction:column;gap:4px}
+#recipes .rc{display:flex;align-items:center;gap:8px;padding:0 2px;border:6px solid transparent;border-image:var(--f-row) 4 fill/8px stretch}
+#recipes .rc>div{flex:1;line-height:20px;white-space:nowrap}
 #recipes canvas{width:36px;height:36px;image-rendering:pixelated}
+#recipes .none{color:var(--muted);margin:0}
 .lack{color:#c0392b}
-button.lackb{opacity:.55}
-#toast{position:fixed;left:50%;top:30%;transform:translateX(-50%);background:var(--panel);padding:8px 14px;font-size:15px;display:none;box-shadow:0 2px 8px rgba(74,58,53,.2);pointer-events:none}
+.how{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:10px 0;line-height:20px}
+.how dt{color:var(--muted)}
+.how dd{margin:0}
+.acts{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 4px}
+.acts .pri{min-width:120px}
+.note{color:var(--muted);margin:0 0 8px!important}
+#help .sub{border-top:2px solid #e9d8b4;margin-top:12px;padding-top:10px}
 #hold{position:relative;overflow:hidden}
-#hold i{position:absolute;left:0;top:0;bottom:0;width:0;background:rgba(160,90,40,.35)}
-#err{position:fixed;left:8px;right:8px;top:40%;background:#fff3f0;color:#a0402a;padding:10px;display:none;white-space:pre-wrap;font-size:15px}
+#hold i{position:absolute;left:-6px;top:-8px;bottom:-10px;width:0;background:rgba(128,83,42,.45)}
+/* 知らせ：上から */
+#toast{position:fixed;z-index:6;left:50%;top:calc(60px + env(safe-area-inset-top));transform:translateX(-50%);padding:0 8px;line-height:20px;white-space:nowrap;display:none;pointer-events:none;animation:drop .12s steps(4)}
+@keyframes drop{0%{margin-top:-16px}100%{margin-top:0}}
+#err{position:fixed;left:8px;right:8px;top:40%;background:#fff3f0;color:#a0402a;padding:10px;display:none;white-space:pre-wrap;font-size:15px;font-family:monospace}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
 </style>
+
 <script type="importmap">{"imports":{"three":"../proto3d/vendor/three.module.min.js"}}</script>
 </head>
 <body>
 <canvas id="cv"></canvas>
 <div id="cross"></div>
 <div id="prog"><i></i></div>
-<div id="hud">読みこみ中…</div>
-<div id="clock"></div>
+<div id="clock" class="pn"><span id="clockIc"></span><span id="clockT"></span></div>
 <div id="menu"><button id="bagBtn">もちもの</button><button id="helpBtn">メニュー</button></div>
-<div id="bar"></div>
-<button id="jump">ジャンプ</button>
+<div id="feed"></div>
+<div id="name" class="pn show">読みこみ中…</div>
+<div id="bar" class="pn"></div>
+<button id="jump" aria-label="ジャンプ"></button>
 <div id="stick"><i></i></div>
-<div class="sheet" id="bag"><div>
-  <h2>もちもの</h2>
-  <p>マスをタップしてから、べつのマスをタップすると入れかわります。上の1行が、下のバーです。<span id="pickName"></span></p>
-  <div id="grid"></div>
-  <h2>作る</h2>
-  <div id="recipes"></div>
-  <button id="bagClose">とじる</button>
+<div class="sheet" id="bag"><div class="pn">
+  <div class="hd"><h2>もちもの</h2><button id="bagClose">とじる</button></div>
+  <div class="cols">
+    <div class="col">
+      <div id="grid"></div>
+      <div id="pickName"></div>
+    </div>
+    <div class="col">
+      <h3>作る</h3>
+      <div id="recipes"></div>
+    </div>
+  </div>
 </div></div>
-<div class="sheet" id="help" style="display:flex"><div>
-  <h2>はこにわクラフト</h2>
-  <p>ブロックをほってあつめ、置いたり、作りかえたりして、すきなものを作ろう。</p>
-  <p id="howPc">【パソコン】WASD：歩く ／ スペース：ジャンプ ／ マウス：見まわす<br>左クリックを長おし：ほる ／ 右クリック：置く ／ ホイール・1〜9：えらぶ ／ Esc：メニュー</p>
-  <p id="howTouch">【スマホ】左はんぶんをなぞる：歩く ／ 右はんぶんをなぞる：見まわす<br>右はんぶんを長おし：ほる ／ 右はんぶんをタップ：置く</p>
-  <p>木としげみは、長おしでたたくと、たおれて丸太や葉が落ちます。落ちた物は、近づくとひろえます。</p>
-  <p>せいれいをクリック・タップすると、ぴょんとはねます。</p>
-  <p>作ったものは、この機械に、自動でのこります。</p>
-  <p><button id="start">あそぶ</button> <button id="qual"></button></p>
-  <p><button id="hold">おしつづけて、はじめから（作ったものはきえる）<i></i></button></p>
+<div class="sheet" id="help" style="display:flex"><div class="pn">
+  <div class="hd"><h2>はこにわクラフト</h2></div>
+  <dl class="how" id="howPc">
+    <dt>W A S D</dt><dd>歩く</dd>
+    <dt>スペース</dt><dd>ジャンプ</dd>
+    <dt>マウス</dt><dd>見まわす</dd>
+    <dt>左クリック長おし</dt><dd>ほる・木をたおす</dd>
+    <dt>右クリック</dt><dd>置く</dd>
+    <dt>ホイール・数字キー</dt><dd>持つ物をえらぶ</dd>
+    <dt>せいれいをクリック</dt><dd>はねる</dd>
+    <dt>E</dt><dd>もちもの</dd>
+    <dt>Esc</dt><dd>メニュー</dd>
+  </dl>
+  <dl class="how" id="howTouch">
+    <dt>左がわをなぞる</dt><dd>歩く</dd>
+    <dt>右がわをなぞる</dt><dd>見まわす</dd>
+    <dt>右がわを長おし</dt><dd>ほる・木をたおす</dd>
+    <dt>右がわをタップ</dt><dd>置く</dd>
+    <dt>右下の丸</dt><dd>ジャンプ</dd>
+    <dt>せいれいをタップ</dt><dd>はねる</dd>
+  </dl>
+  <div class="acts"><button id="start" class="pri">あそぶ</button><button id="qual"></button></div>
+  <div class="sub"><p class="note">作ったものは、自動でのこります。</p><button id="hold">おしつづけて、作ったものをけす<i></i></button></div>
 </div></div>
-<div id="toast"></div>
+<div id="toast" class="pn"></div>
 <div id="err"></div>
 <script type="module" src="./main.js"></script>
 </body>
