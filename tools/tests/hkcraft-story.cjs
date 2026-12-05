@@ -40,6 +40,8 @@ const MIME={'.html':'text/html','.js':'text/javascript','.json':'application/jso
     C.addItem(9,40);C.offer('wood',30);C.run(1);adv();out.g7=goal();out.tot=S.st.tot;
     // 10 柵
     out.fence=cnt(24);for(let k=0;k<4;k++)C.setBlock(ox-8+k,ty,oz-4,24);C.run(1);adv();out.g8=goal();
+    // 11 見張り台ととげの罠
+    out.w0=cnt(C.FURNID.watch)+':'+cnt(C.FURNID.spike);F.add('watch',ox+6,ty,oz+6,0);F.add('spike',ox+9,ty,oz+6,0);C.run(1);out.w1=[S.on,goal()];F.add('spike',ox+10,ty,oz+6,0);C.run(1);adv();out.gw=goal();
     // 12 ききょう
     out.seed=cnt(C.MATID.seed_bellf);C.planted.set(ox+10+176*oz,'bellf');C.run(1);out.k1=S.on;C.planted.set(ox+12+176*oz,'bellf');C.run(1);adv();out.g9=goal();
     // 13 土のせいれい
@@ -66,13 +68,13 @@ const MIME={'.html':'text/html','.js':'text/javascript','.json':'application/jso
   assert.equal(r.crate,1);assert.equal(r.g2,'家の壁を作ろう');assert.equal(r.wood,true);assert.equal(r.hwall,12);assert.equal(r.g3,'作業台を置こう');
   assert.equal(r.wb,1);assert.equal(r.g4,'家にベッドを置こう');assert.equal(r.loom,1);assert.deepEqual(r.bedOpen,[false,'家にベッドを置こう']);assert.equal(r.g5,'道をつくろう');
   assert.equal(r.path,5);assert.equal(r.g6,'パワーを10ためよう');assert.equal(r.g7,'柵を4つ置こう');assert.ok(r.tot>=10);assert.equal(r.fence,10);
-  assert.equal(r.g8,'ききょうを植えて、土の力をためよう');assert.equal(r.seed,5);assert.equal(r.k1,false);assert.equal(r.g9,'神殿で、土のせいれいをむかえよう');
+  assert.equal(r.g8,'見張り台ととげの罠を置こう');assert.equal(r.w0,'1:10');assert.deepEqual(r.w1,[false,'見張り台ととげの罠を置こう']);assert.equal(r.gw,'ききょうを植えて、土の力をためよう');assert.equal(r.seed,5);assert.equal(r.k1,false);assert.equal(r.g9,'神殿で、土のせいれいをむかえよう');
   assert.equal(r.g10,'切り株の下で');assert.deepEqual(r.stump,[true,0]);assert.match(r.h0,/木箱/);assert.equal(r.still,'切り株の下で');
   assert.deepEqual(r.a1,['火のせいれいをむかえよう',0]);assert.equal(r.a2,'燃やさない火');assert.deepEqual(r.a3,['水のせいれいをむかえよう',1]);assert.equal(r.a4,'根まで届く水');
   assert.deepEqual(r.a5,['風のせいれいをむかえよう',2]);assert.equal(r.a6,'葉ずれの向こう');assert.deepEqual(r.a7,['空からのながめ',3]);
   assert.equal(r.kite0[0],'kite');assert.equal(r.kite1,'空からのながめ');assert.equal(r.a8,'この木を、御神木に育てよう');assert.equal(r.eda,0);
-  assert.deepEqual(r.a9,['じゆうにあそぼう',4]);assert.deepEqual(r.end,[19,'rest',19]);assert.ok(r.scene>=5);
+  assert.deepEqual(r.a9,['じゆうにあそぼう',4]);assert.deepEqual(r.end,[20,'rest',20]);assert.ok(r.scene>=5);
   // セーブ：もう一度ひらいても、はじまりを やりなおさない
-  await open();const a=await p.evaluate(()=>[CRAFT.story.on,CRAFT.story.st.i,CRAFT.story.goal()]);assert.deepEqual(a,[false,19,'じゆうにあそぼう']);
-  assert.deepEqual(errs,[]);await b.close();console.log('hkcraft story: prologue, dream, intro, 19 goals, gives, save');
+  await open();const a=await p.evaluate(()=>[CRAFT.story.on,CRAFT.story.st.i,CRAFT.story.goal()]);assert.deepEqual(a,[false,20,'じゆうにあそぼう']);
+  assert.deepEqual(errs,[]);await b.close();console.log('hkcraft story: prologue, dream, intro, 20 goals, gives, save');
 })().catch(e=>{console.error(e);process.exit(1)});

@@ -48,10 +48,13 @@ export const FURN = {
   hoshirug: {n: 'ほしぞらのラグ', cat: 'living', sz: [2, 2], mat: {wood: 5}, min: 53, deco: 'rug', flat: true},
   curtain1: {n: 'カーテン', cat: 'other', mat: {wood: 10, nuno: 2}, min: 53, deco: 'curtain', flat: true, wall: true},
   paint2: {n: '葉っぱの額', cat: 'other', mat: {wood: 8}, min: 53, deco: 'paint', flat: true, wall: true},
+  // 夜のそなえ（はこにわぐらしの表と同じ素材の数・作る時間は time÷1.5）。guard＝せいれいが上に立つ高さ（見張り台の床）・trap＝上のコワイノにダメージ
+  spike: {n: 'とげの罠', cat: 'guard', mat: {wood: 2, stone: 2}, min: 67, flat: true, trap: 1},
+  watch: {n: '見張り台', cat: 'guard', sz: [2, 2], mat: {wood: 25, stone: 20}, min: 100, guard: 2.45},
   temple: {n: '神殿', sz: [3, 2], ui: 'temple', fixed: true},
   matyard: {n: '材料置き場', box: Infinity, ui: 'box', fixed: true},
 };
-export const FURNCAT = [['living', 'くらし'], ['cook', '料理・水'], ['other', 'しまう・はたらく'], ['env', 'まわり・あかり'], ['toy', '遊び']];   // 作業台の一覧の分け方
+export const FURNCAT = [['living', 'くらし'], ['cook', '料理・水'], ['other', 'しまう・はたらく'], ['env', 'まわり・あかり'], ['toy', '遊び'], ['guard', '夜のそなえ']];   // 作業台の一覧の分け方
 export const BOXSTACK = 99;              // 箱の1つのわくに入る数（ゲームの STACK）
 export const ORDERMAX = 3;               // 作業台1つに、たのめる数（ゲームの依頼ボード）
 // はたおり機：草3こで布1こ。せいれいが1こおるのに40分（時計の分）。風のせいれいがおる（いなければ、だれでも）。10こまでたのめる
